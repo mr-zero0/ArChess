@@ -51,4 +51,6 @@ scratch/
 test_*.png
 test_snap.png
 
-
+# Vercel local link metadata
+.vercel/
+.env.local

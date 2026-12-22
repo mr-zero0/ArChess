@@ -285,8 +285,7 @@ class TestVercelCompatibility:
         with open(vercel_json_path, "r", encoding="utf-8") as f:
             config = json.load(f)
         assert config.get("version") == 2
-        assert "rewrites" in config
-        assert any(r.get("source") == "/(.*)" for r in config["rewrites"])
+        assert "rewrites" not in config
 
     def test_serverless_env_detection(self, monkeypatch):
         monkeypatch.setenv("VERCEL", "1")

@@ -1,7 +1,7 @@
 # 🗺️ ARCHESS — Comprehensive Project Status & Technical Roadmap
 
 **Current Release:** `v4.5.2`  
-**Production Deployment:** [https://archess.onrender.com](https://archess.onrender.com)  
+**Production Deployment:** [https://archess-zeta.vercel.app](https://archess-zeta.vercel.app)  
 **Repository:** `mr-zero0/ArChess`  
 **Branch:** `main`  
 **Test Suite:** 373 / 373 Passed (100% Core Pass Rate, 12 Backend Modules)  
@@ -23,7 +23,7 @@
 
 ARCHESS is a complete, authoritative physical kinetic chess platform combining classical turn-based tactical strategy with real-time vector momentum across three distinct perspectives: **3D Realistic WebGL**, **2D Arena Kinetic Combat**, and **2D Classic FIDE Mode**.
 
-The platform is fully operational, hardened for enterprise security, and running live on Render. All 373 unit, integration, schema, and edge-case tests pass with 100% success rate. The live Grandmaster Atelier customization engine allows instantaneous swapping of 7 board palettes and 5 piece sets in the middle of active gameplay without resetting piece positions, turns, or damage.
+The platform is fully operational, hardened for enterprise security, and deployed live on Vercel (`archess`). All 373 unit, integration, schema, and edge-case tests pass with 100% success rate. The live Grandmaster Atelier customization engine allows instantaneous swapping of 7 board palettes and 5 piece sets in the middle of active gameplay without resetting piece positions, turns, or damage.
 
 ---
 
@@ -68,7 +68,7 @@ ARCHESS Repository Architecture
 │   ├── API.md                     # REST API schemas, WebSocket packets, and error responses
 │   ├── ARCHITECTURE.md            # System blueprint, physics equations, and component topology
 │   ├── CHANGELOG.md               # Chronological version history from v1.0.0 through v4.5.2
-│   ├── DEPLOYMENT.md              # Cloud hosting manual (Render, Docker, VPS, Hugging Face)
+│   ├── DEPLOYMENT.md              # Cloud hosting manual (Vercel, Docker, VPS, Cloudflare)
 │   ├── openapi.json               # Mirrored OpenAPI 3.1.0 specification
 │   ├── PROJECT_STATUS_AND_ROADMAP.md # This document (Status, file map, completed vs left)
 │   └── TRACKER.md                 # Product milestone tracker and progress dashboard
@@ -129,7 +129,6 @@ ARCHESS Repository Architecture
 ├── Dockerfile                     # Multi-stage production container definition
 ├── docker-compose.yml             # Orchestration with persistent volume mounts
 ├── README.md                      # Comprehensive project readme with badges, quick start, and features
-├── render.yaml                    # Native Render blueprint configuration
 ├── requirements.txt               # Production Python dependencies
 ├── run.py                         # Unified development & Waitress production launcher
 ├── schema.sql                     # Authoritative root schema file
@@ -166,7 +165,7 @@ ARCHESS Repository Architecture
 | **Security** | Auth & Account Mgmt | ✅ Verified | Session auth, Google Sign-In, 8 avatar choices, password hashing, remote session revocation |
 | **Security** | Enterprise Hardening | ✅ Verified | Rate limiters, anti-cheat physics clamping, parameterized SQL, strict CSP, Prometheus `/metrics` |
 | **Testing** | Automated Test Suite | ✅ Verified | 373 / 373 passed across all 12 backend modules, schemas, edge cases, and template DOMs |
-| **DevOps** | Production Deployments | ✅ Verified | Live Render web service, Waitress multi-threaded WSGI, Docker Compose, Nginx reverse proxy |
+| **DevOps** | Production Deployments | ✅ Verified | Live Vercel deployment (`archess`), Waitress multi-threaded WSGI, Docker Compose, Nginx reverse proxy |
 
 ---
 
@@ -199,7 +198,7 @@ While the core platform is 100% playable, feature-complete, and production-deplo
 ### 🌐 Tier 2: Distributed Architecture & Infrastructure Scaling (Scale-Out)
 
 4. **Distributed Redis Pub/Sub WebSocket Broker**:
-   - *Current State*: `backend/multiplayer.py` manages active rooms and matchmaking tickets in Python process memory. This is optimal for single-process deployments (such as Render Free/Starter or local WSGI).
+   - *Current State*: `backend/multiplayer.py` manages active rooms and matchmaking tickets in Python process memory. This is optimal for single-process deployments (such as local WSGI or single-container Docker).
    - *Enhancement*: If scaling horizontally across multiple Gunicorn/Docker container instances behind a load balancer, introduce a Redis pub/sub broker (`redis-py`) so players connected to different server instances can duel in the same room.
    - *Effort*: Medium (3 days).
 

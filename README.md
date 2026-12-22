@@ -1,6 +1,6 @@
 # ♟️ ARCHESS — The Kinetic Chess Protocol
 
-[![Live Application](https://img.shields.io/badge/Live%20Demo-archess.onrender.com-brightgreen?logo=render&logoColor=white)](https://archess.onrender.com)
+[![Live Application](https://img.shields.io/badge/Live%20Demo-archess--zeta.vercel.app-000000?logo=vercel&logoColor=white)](https://archess-zeta.vercel.app)
 [![Version](https://img.shields.io/badge/Version-v4.5.2-blue.svg)](docs/CHANGELOG.md)
 [![CI/CD Pipeline](https://github.com/mr-zero0/ArChess/actions/workflows/ci.yml/badge.svg)](https://github.com/mr-zero0/ArChess/actions/workflows/ci.yml)
 [![Tests Passing](https://img.shields.io/badge/Tests-373%20passed-brightgreen.svg)](tests/)
@@ -9,7 +9,7 @@
 [![Security Grade](https://img.shields.io/badge/Security-Grade%20A%2B-success.svg)](SECURITY.md)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-> 🚀 **Live Production Deployment**: **[https://archess.onrender.com](https://archess.onrender.com)**  
+> 🚀 **Live Production Deployment**: **[https://archess-zeta.vercel.app](https://archess-zeta.vercel.app)**  
 > Full-featured physical kinetic chess with persistent WebSockets, 3 distinct view modes, Grandmaster Atelier live customization, dynamic leaderboards, and 5-tier AI tactical coaching.
 
 ---
@@ -100,7 +100,7 @@ ARCHESS System Topology
 │   └── WebSocket Client (Live Aiming & Vector Synchronization)
 │
 ├── Ingress & Reverse Proxy Tier
-│   ├── Render / Cloudflare / Nginx (SSL Termination, HTTP/2, Gzip, WebSocket Upgrade)
+│   ├── Vercel / Cloudflare / Nginx (SSL Termination, HTTP/2, Gzip, Routing)
 │   └── Static Asset Offloader (Immutable 1-Year Cache Headers)
 │
 ├── Application Tier (WSGI / Python 3.10+)
@@ -211,7 +211,7 @@ Detailed engineering and operational guides are available in the repository:
 * 🗺️ **[Project Status & Roadmap](docs/PROJECT_STATUS_AND_ROADMAP.md)**: Comprehensive breakdown of verified capabilities, project architecture map, and concrete future roadmap items.
 * 🏛️ **[Architecture Reference](docs/ARCHITECTURE.md)**: System blueprint, 3D WebGL PBR engine, live customization mechanics, and physics formulas.
 * 🔌 **[API Specification](docs/API.md)**: Complete REST schemas, error status codes, and WebSocket packet protocol documentation.
-* 🚀 **[Deployment Manual](docs/DEPLOYMENT.md)**: Cloud hosting guides (Render, Cloudflare Tunnel, Hugging Face, Linux VPS), Nginx reverse proxy configuration, and SSL setup.
+* 🚀 **[Deployment Manual](docs/DEPLOYMENT.md)**: Cloud hosting guides (Vercel, Cloudflare Tunnel, Linux VPS, Docker), Nginx reverse proxy configuration, and SSL setup.
 * 📋 **[Changelog](docs/CHANGELOG.md)**: Chronological version history from v1.0.0 through v4.3.1.
 * 📊 **[Milestone Tracker](docs/TRACKER.md)**: Progress dashboard and feature verification matrix.
 * 🛡️ **[Security Policy](SECURITY.md)**: Threat model analysis, vulnerability disclosure, and security controls.
