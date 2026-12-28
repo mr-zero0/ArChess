@@ -49,9 +49,28 @@
       this.deployableMeshes = new Map();
       this.deployPreviewMesh = null;
 
-      // 3D Particles & Kinetic Ground Dust Puffs
+      // 3D Particles & Kinetic Ground Dust Puffs (pooled, zero-GC)
       this.particles3D = [];
       this.landingDustParticles = [];
+      this.shockwaves3D = [];
+      this.cushionRails = {};       // north/south/west/east -> THREE.Mesh
+      this.cushionFlash = { north: 0, south: 0, west: 0, east: 0 };
+      this.hitSparkPoolGeo = null;
+      this.aimReboundMesh = null;
+      this.aimGhostBallMesh = null;
+      this.aimDeflectMesh = null;
+      // Pre-allocated scratch vectors to avoid per-frame GC allocations
+      this._tmpVecA = new THREE.Vector3();
+      this._tmpVecB = new THREE.Vector3();
+      this._tmpVecC = new THREE.Vector3();
+      // Hover badge & aim prediction caches (skip redundant DOM/raycast work)
+      this._lastHoverKey = '';
+      this._lastHoverX = -999;
+      this._lastHoverY = -999;
+      this._lastAimPredSig = '';
+      this._cachedAimPred = null;
+      // Shared VFX/piece pools (initialized lazily in initSharedPools)
+      this._shared = {};
 
       // Tumbling pieces on defeat / capture
       this.tumblingPieces = [];
@@ -122,7 +141,7 @@
         powerPreference: 'high-performance'
       });
       this.renderer.setSize(width, height);
-      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
       this.renderer.shadowMap.enabled = true;
       this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
       this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -234,32 +253,43 @@
        Materials & Textures Library (PBR Physically-Based Rendering)
     ------------------------------------------------------------- */
     initMaterials() {
-      // 1. Procedural Noise / Wood / Marble Textures via Canvas
-      const darkWoodTex = this.createWoodTexture('#382518', '#22150c', 256, 256);
-      const lightWoodTex = this.createWoodTexture('#cfc1a8', '#b8a88d', 256, 256);
-      const frameWoodTex = this.createWoodTexture('#24150c', '#150c07', 512, 512);
-      const marbleTex = this.createMarbleTexture(256, 256);
+      // 1. Neutral luminance-based procedural textures so material.color stays true across ALL themes
+      // (Previously dark textures multiplied by dark colors crushed black pieces & dark tiles to pure #020202!)
+      const darkWoodTex = this.createWoodTexture('#f5f3ef', '#b8b0a4', 256, 256);
+      const lightWoodTex = this.createWoodTexture('#ffffff', '#d0c6b6', 256, 256);
+      const frameWoodTex = this.createWoodTexture('#f2ede6', '#9e9282', 256, 256);
+      const ivoryMarbleTex = this.createMarbleTexture(256, 256, '#ffffff', 'rgba(170, 154, 128, 0.20)');
+      const obsidianMarbleTex = this.createMarbleTexture(256, 256, '#e8edf5', 'rgba(140, 162, 200, 0.28)');
 
       // 2. Board Frame (Polished Dark Walnut / Mahogany with warm gold trim)
       const grainTex = this.createGrainTexture(256);
 
-      this.materials.boardFrame = new THREE.MeshStandardMaterial({
+      this.materials.boardFrame = new THREE.MeshPhysicalMaterial({
         color: 0x24150c,
         map: frameWoodTex,
-        roughness: 0.38,
-        metalness: 0.10
+        roughnessMap: grainTex,
+        roughness: 0.34,
+        metalness: 0.08,
+        clearcoat: 0.42,
+        clearcoatRoughness: 0.28
       });
 
       this.materials.brassTrim = new THREE.MeshStandardMaterial({
-        color: 0xd4af37,
-        roughness: 0.28,
-        metalness: 0.85
+        color: 0xd8b44a,
+        roughnessMap: grainTex,
+        roughness: 0.22,
+        metalness: 0.92,
+        envMapIntensity: 1.55
       });
 
-      this.materials.cushionRail = new THREE.MeshStandardMaterial({
+      this.materials.cushionRail = new THREE.MeshPhysicalMaterial({
         color: 0x141c2b,
-        roughness: 0.55,
-        metalness: 0.15
+        roughness: 0.46,
+        metalness: 0.16,
+        clearcoat: 0.28,
+        clearcoatRoughness: 0.38,
+        emissive: 0x000000,
+        emissiveIntensity: 0
       });
 
       // 3. Board Tiles (Warm maple/birch cream vs rich walnut espresso - high contrast without glare)
@@ -267,40 +297,41 @@
         color: 0xdcd0bb,
         map: lightWoodTex,
         roughnessMap: grainTex,
-        roughness: 0.50,
+        roughness: 0.42,
         metalness: 0.02,
-        clearcoat: 0.20,
-        clearcoatRoughness: 0.42,
-        envMapIntensity: 0.55
+        clearcoat: 0.30,
+        clearcoatRoughness: 0.34,
+        envMapIntensity: 0.72
       });
 
       this.materials.tileDark = new THREE.MeshPhysicalMaterial({
         color: 0x483526,
         map: darkWoodTex,
         roughnessMap: grainTex,
-        roughness: 0.52,
+        roughness: 0.44,
         metalness: 0.04,
-        clearcoat: 0.22,
-        clearcoatRoughness: 0.40,
-        envMapIntensity: 0.55
+        clearcoat: 0.32,
+        clearcoatRoughness: 0.32,
+        envMapIntensity: 0.72
       });
 
-      // 4. White Army: Polished Alabaster Ivory (Clearcoat gloss, subsurface softness, warm tone)
+      // 4. White Army: Polished Alabaster Ivory (Clearcoat gloss, subtle marble veining, warm tone)
       this.materials.pieceWhite = new THREE.MeshPhysicalMaterial({
         color: 0xf4eee2,
+        map: ivoryMarbleTex,
         roughness: 0.14,
         metalness: 0.04,
-        clearcoat: 0.72,
-        clearcoatRoughness: 0.12,
-        reflectivity: 0.65,
-        envMapIntensity: 1.35
+        clearcoat: 0.85,
+        clearcoatRoughness: 0.10,
+        reflectivity: 0.76,
+        envMapIntensity: 1.50
       });
 
       this.materials.pieceWhiteAccent = new THREE.MeshStandardMaterial({
         color: 0xd4af37, // Burnished imperial gold finials
-        roughness: 0.14,
-        metalness: 0.95,
-        envMapIntensity: 1.7
+        roughness: 0.12,
+        metalness: 0.96,
+        envMapIntensity: 1.85
       });
 
       this.materials.pieceWhiteFelt = new THREE.MeshStandardMaterial({
@@ -309,15 +340,16 @@
         metalness: 0.02
       });
 
-      // 5. Black Army: Polished Obsidian / Ebony Onyx (Piano-lacquered clearcoat gloss)
+      // 5. Black Army: Polished Obsidian / Ebony Onyx (Rich charcoal-obsidian with crisp rim specular & mineral veins)
       this.materials.pieceBlack = new THREE.MeshPhysicalMaterial({
-        color: 0x161a22,
-        roughness: 0.16,
-        metalness: 0.18,
-        clearcoat: 0.85,
-        clearcoatRoughness: 0.10,
-        reflectivity: 0.82,
-        envMapIntensity: 1.45
+        color: 0x262d3a,
+        map: obsidianMarbleTex,
+        roughness: 0.15,
+        metalness: 0.24,
+        clearcoat: 0.92,
+        clearcoatRoughness: 0.09,
+        reflectivity: 0.88,
+        envMapIntensity: 1.70
       });
 
       this.materials.pieceBlackAccent = new THREE.MeshStandardMaterial({
@@ -397,16 +429,16 @@
       const pKey = (themeKey || 'classic').toLowerCase();
       const styles = {
         classic: {
-          white: { color: 0xe8e2d5, roughness: 0.30, metalness: 0.06, emissive: 0x000000, emissiveIntensity: 0 },
-          whiteAccent: { color: 0xd4af37, roughness: 0.26, metalness: 0.88, emissive: 0x000000, emissiveIntensity: 0 },
-          black: { color: 0x222a36, roughness: 0.32, metalness: 0.24, emissive: 0x000000, emissiveIntensity: 0 },
-          blackAccent: { color: 0xe11d48, roughness: 0.24, metalness: 0.85, emissive: 0x000000, emissiveIntensity: 0 }
+          white: { color: 0xf4eee2, roughness: 0.14, metalness: 0.04, emissive: 0x000000, emissiveIntensity: 0 },
+          whiteAccent: { color: 0xd4af37, roughness: 0.12, metalness: 0.96, emissive: 0x000000, emissiveIntensity: 0 },
+          black: { color: 0x262d3a, roughness: 0.15, metalness: 0.24, emissive: 0x000000, emissiveIntensity: 0 },
+          blackAccent: { color: 0xe11d48, roughness: 0.14, metalness: 0.92, emissive: 0x000000, emissiveIntensity: 0 }
         },
         staunton: {
-          white: { color: 0xe8e2d5, roughness: 0.30, metalness: 0.06, emissive: 0x000000, emissiveIntensity: 0 },
-          whiteAccent: { color: 0xd4af37, roughness: 0.26, metalness: 0.88, emissive: 0x000000, emissiveIntensity: 0 },
-          black: { color: 0x222a36, roughness: 0.32, metalness: 0.24, emissive: 0x000000, emissiveIntensity: 0 },
-          blackAccent: { color: 0xe11d48, roughness: 0.24, metalness: 0.85, emissive: 0x000000, emissiveIntensity: 0 }
+          white: { color: 0xf4eee2, roughness: 0.14, metalness: 0.04, emissive: 0x000000, emissiveIntensity: 0 },
+          whiteAccent: { color: 0xd4af37, roughness: 0.12, metalness: 0.96, emissive: 0x000000, emissiveIntensity: 0 },
+          black: { color: 0x262d3a, roughness: 0.15, metalness: 0.24, emissive: 0x000000, emissiveIntensity: 0 },
+          blackAccent: { color: 0xe11d48, roughness: 0.14, metalness: 0.92, emissive: 0x000000, emissiveIntensity: 0 }
         },
         neo: {
           white: { color: 0xffffff, roughness: 0.18, metalness: 0.04, emissive: 0x111111, emissiveIntensity: 0.08 },
@@ -462,36 +494,83 @@
       ctx.fillStyle = col1;
       ctx.fillRect(0, 0, w, h);
 
+      // Organic wavy wood fibers + layered cathedral grain bands
+      ctx.strokeStyle = col2;
+      for (let i = 0; i < 64; i++) {
+        const baseY = (i / 64) * h + (Math.random() - 0.5) * 6;
+        const amp = 1.5 + Math.random() * 5.0;
+        const freq = 0.008 + Math.random() * 0.018;
+        const phase = Math.random() * Math.PI * 2;
+        ctx.beginPath();
+        ctx.lineWidth = Math.random() * 2.8 + 0.6;
+        ctx.globalAlpha = Math.random() * 0.24 + 0.06;
+        for (let x = 0; x <= w; x += 8) {
+          const y = baseY + Math.sin(x * freq + phase) * amp + Math.sin(x * freq * 2.7 + phase) * (amp * 0.28);
+          if (x === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+      }
+      // Subtle wood pore speckles for macro close-up realism
       ctx.fillStyle = col2;
-      for (let i = 0; i < 40; i++) {
-        const y = Math.random() * h;
-        const thickness = Math.random() * 3 + 1;
-        ctx.globalAlpha = Math.random() * 0.25 + 0.08;
-        ctx.fillRect(0, y, w, thickness);
+      for (let i = 0; i < 240; i++) {
+        ctx.globalAlpha = Math.random() * 0.14 + 0.03;
+        const px = Math.random() * w;
+        const py = Math.random() * h;
+        ctx.fillRect(px, py, Math.random() * 14 + 2, 1);
       }
       ctx.globalAlpha = 1.0;
       const tex = new THREE.CanvasTexture(canvas);
       tex.wrapS = THREE.RepeatWrapping;
       tex.wrapT = THREE.RepeatWrapping;
+      if (this.renderer && this.renderer.capabilities && this.renderer.capabilities.getMaxAnisotropy) {
+        tex.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
+      }
       return tex;
     }
 
-    createMarbleTexture(w, h) {
+    createMarbleTexture(w, h, baseColor = '#ffffff', veinColor = 'rgba(210, 220, 230, 0.4)') {
       const canvas = document.createElement('canvas');
       canvas.width = w;
       canvas.height = h;
       const ctx = canvas.getContext('2d');
-      ctx.fillStyle = '#ffffff';
+      ctx.fillStyle = baseColor;
       ctx.fillRect(0, 0, w, h);
-      ctx.strokeStyle = 'rgba(210, 220, 230, 0.4)';
-      ctx.lineWidth = 2;
-      for (let i = 0; i < 12; i++) {
+
+      // Soft cloudy mineral mottling
+      for (let i = 0; i < 18; i++) {
+        const gx = Math.random() * w;
+        const gy = Math.random() * h;
+        const r = (0.14 + Math.random() * 0.22) * w;
+        const g = ctx.createRadialGradient(gx, gy, 0, gx, gy, r);
+        g.addColorStop(0, veinColor);
+        g.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = g;
+        ctx.globalAlpha = 0.22;
+        ctx.fillRect(gx - r, gy - r, r * 2, r * 2);
+      }
+
+      // Layered organic fracture veins
+      ctx.strokeStyle = veinColor;
+      for (let i = 0; i < 14; i++) {
         ctx.beginPath();
-        ctx.moveTo(Math.random() * w, 0);
-        ctx.bezierCurveTo(Math.random() * w, h * 0.3, Math.random() * w, h * 0.7, Math.random() * w, h);
+        ctx.lineWidth = 0.8 + Math.random() * 2.2;
+        ctx.globalAlpha = 0.35 + Math.random() * 0.4;
+        const sx = Math.random() * w;
+        ctx.moveTo(sx, 0);
+        let cx = sx;
+        for (let s = 1; s <= 4; s++) {
+          const ny = (h * s) / 4;
+          const nx = cx + (Math.random() - 0.5) * w * 0.35;
+          ctx.quadraticCurveTo(cx + (Math.random() - 0.5) * 40, ny - h / 8, nx, ny);
+          cx = nx;
+        }
         ctx.stroke();
       }
+      ctx.globalAlpha = 1.0;
       const tex = new THREE.CanvasTexture(canvas);
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
       return tex;
     }
 
@@ -577,21 +656,23 @@
       this.scene.add(hemiLight);
       this.lights.hemi = hemiLight;
 
-      // 2. Main Key Directional Light (Warm sunlight, crisp realistic soft shadows)
-      const keyLight = new THREE.DirectionalLight(0xfff8ee, 1.15);
+      // 2. Main Key Directional Light (Warm sunlight, crisp realistic soft shadows with tight frustum)
+      const keyLight = new THREE.DirectionalLight(0xfff8ee, 1.18);
       keyLight.position.set(16, 32, 20);
       keyLight.castShadow = true;
-      keyLight.shadow.mapSize.width = 2048;
-      keyLight.shadow.mapSize.height = 2048;
+      const lowCore = (typeof navigator !== 'undefined' && navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4);
+      const shadowRes = lowCore ? 1024 : 2048;
+      keyLight.shadow.mapSize.width = shadowRes;
+      keyLight.shadow.mapSize.height = shadowRes;
       keyLight.shadow.camera.near = 10;
-      keyLight.shadow.camera.far = 75;
-      const d = 17;
+      keyLight.shadow.camera.far = 70;
+      const d = 14;
       keyLight.shadow.camera.left = -d;
       keyLight.shadow.camera.right = d;
       keyLight.shadow.camera.top = d;
       keyLight.shadow.camera.bottom = -d;
       keyLight.shadow.bias = -0.0003;
-      keyLight.shadow.radius = 3.0;
+      keyLight.shadow.radius = 2.6;
       keyLight.shadow.normalBias = 0.02;
       this.scene.add(keyLight);
       this.lights.key = keyLight;
@@ -658,26 +739,41 @@
 
       this.boardGroup.add(tTop, tBtm, tLeft, tRight);
 
-      // 3. 3D Cushion Perimeter Rails (Tactical boundary pieces bounce off)
+      // 3. 3D Cushion Perimeter Rails (individual materials so hit rails glow on impact!)
       const railH = 0.55;
       const railThick = 0.45;
       const railGeoH = new THREE.BoxGeometry(GRID_SIZE + 0.8, railH, railThick);
       const railGeoV = new THREE.BoxGeometry(railThick, railH, GRID_SIZE + 0.8);
 
-      const rNorth = new THREE.Mesh(railGeoH, this.materials.cushionRail);
-      rNorth.position.set(0, railH / 2, -GRID_SIZE / 2 - railThick / 2 - 0.2);
-      rNorth.castShadow = true;
-      const rSouth = new THREE.Mesh(railGeoH, this.materials.cushionRail);
-      rSouth.position.set(0, railH / 2, GRID_SIZE / 2 + railThick / 2 + 0.2);
-      rSouth.castShadow = true;
-      const rWest = new THREE.Mesh(railGeoV, this.materials.cushionRail);
-      rWest.position.set(-GRID_SIZE / 2 - railThick / 2 - 0.2, railH / 2, 0);
-      rWest.castShadow = true;
-      const rEast = new THREE.Mesh(railGeoV, this.materials.cushionRail);
-      rEast.position.set(GRID_SIZE / 2 + railThick / 2 + 0.2, railH / 2, 0);
-      rEast.castShadow = true;
+      const makeRail = (geo, x, y, z) => {
+        const railMat = this.materials.cushionRail.clone();
+        const mesh = new THREE.Mesh(geo, railMat);
+        mesh.position.set(x, y, z);
+        mesh.userData.baseX = x;
+        mesh.userData.baseZ = z;
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        return mesh;
+      };
+
+      const rNorth = makeRail(railGeoH, 0, railH / 2, -GRID_SIZE / 2 - railThick / 2 - 0.2);
+      const rSouth = makeRail(railGeoH, 0, railH / 2, GRID_SIZE / 2 + railThick / 2 + 0.2);
+      const rWest  = makeRail(railGeoV, -GRID_SIZE / 2 - railThick / 2 - 0.2, railH / 2, 0);
+      const rEast  = makeRail(railGeoV, GRID_SIZE / 2 + railThick / 2 + 0.2, railH / 2, 0);
+      this.cushionRails = { north: rNorth, south: rSouth, west: rWest, east: rEast };
 
       this.boardGroup.add(rNorth, rSouth, rWest, rEast);
+
+      // 3b. Sculpted Corner Brass Medallion Caps (museum-grade finish)
+      const capGeo = new THREE.CylinderGeometry(0.46, 0.54, 0.68, 24);
+      const capOffset = GRID_SIZE / 2 + railThick / 2 + 0.2;
+      [[-capOffset, -capOffset], [capOffset, -capOffset], [-capOffset, capOffset], [capOffset, capOffset]].forEach(([cx, cz]) => {
+        const cap = new THREE.Mesh(capGeo, this.materials.brassTrim);
+        cap.position.set(cx, 0.34, cz);
+        cap.castShadow = true;
+        cap.receiveShadow = true;
+        this.boardGroup.add(cap);
+      });
 
       // 4. Inset 64 Playing Squares (Rank 1-8, File A-H)
       const tileGeo = new THREE.BoxGeometry(TILE_SIZE * 0.985, 0.08, TILE_SIZE * 0.985);
@@ -802,11 +898,15 @@
         [0.64 * scale, 0.70]
       ];
 
-      // Tournament Baize Felt Ring underneath the base
-      const feltGeo = new THREE.CylinderGeometry(0.90, 0.92, 0.04, 32);
+      // Tournament Baize Felt Ring matched precisely to each piece's base radius (never sticks out)
+      const baseScaleByType = { pawn: 0.88, bishop: 0.92, knight: 0.94, rook: 0.96, queen: 0.96, king: 1.02 };
+      const feltScale = baseScaleByType[type] || 0.94;
+      const feltGeo = new THREE.CylinderGeometry(0.90 * feltScale, 0.92 * feltScale, 0.04, 28);
       const feltMesh = new THREE.Mesh(feltGeo);
       feltMesh.name = 'felt_base';
       feltMesh.position.y = 0.02;
+      feltMesh.castShadow = false;
+      feltMesh.receiveShadow = true;
       pieceGroup.add(feltMesh);
 
       switch (type) {
@@ -861,18 +961,24 @@
           rookMesh.castShadow = true;
           rookMesh.receiveShadow = true;
 
-          // 4 Crenellated Battlements (Castle merlons)
+          // 6 Crenellated Battlements (authentic tournament Castle merlons) + brass collar accent
           const battlements = new THREE.Group();
-          const merlonCount = 4;
+          const merlonGeo = new THREE.BoxGeometry(0.36, 0.34, 0.22);
+          const merlonCount = 6;
           for (let m = 0; m < merlonCount; m++) {
-            const angle = (m / merlonCount) * Math.PI * 2 + Math.PI / 4;
-            const merlon = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.36, 0.22));
-            merlon.position.set(Math.cos(angle) * 0.64, 2.24, Math.sin(angle) * 0.64);
+            const angle = (m / merlonCount) * Math.PI * 2;
+            const merlon = new THREE.Mesh(merlonGeo);
+            merlon.position.set(Math.cos(angle) * 0.64, 2.22, Math.sin(angle) * 0.64);
             merlon.rotation.y = -angle + Math.PI / 2;
             merlon.castShadow = true;
+            merlon.receiveShadow = true;
             battlements.add(merlon);
           }
-          pieceGroup.add(rookMesh, battlements);
+          const rookCollar = new THREE.Mesh(new THREE.TorusGeometry(0.60, 0.045, 10, 28));
+          rookCollar.rotation.x = Math.PI / 2;
+          rookCollar.position.y = 1.72;
+          rookCollar.name = 'metallic_accent';
+          pieceGroup.add(rookMesh, battlements, rookCollar);
           break;
         }
 
@@ -883,60 +989,59 @@
           knightBase.castShadow = true;
           knightBase.receiveShadow = true;
 
-          // Sculpted Equestrian Bust
-          const horseBust = new THREE.Group();
+          // Sculpted Staunton Equestrian Bust (smooth beveled silhouette — zero blocky boxes!)
+          const horseShape = new THREE.Shape();
+          // Profile drawn in (X = forward +Z, Y = height)
+          horseShape.moveTo(-0.36, 0.0);
+          horseShape.bezierCurveTo(-0.56, 0.42, -0.58, 0.98, -0.44, 1.38);  // Swept mane back
+          horseShape.bezierCurveTo(-0.38, 1.56, -0.24, 1.72, -0.10, 1.78);  // Crown behind ears
+          horseShape.lineTo(0.02, 2.02);                                     // Back edge of alert ear
+          horseShape.lineTo(0.14, 1.72);                                     // Forehead dip
+          horseShape.bezierCurveTo(0.32, 1.66, 0.56, 1.50, 0.78, 1.24);     // Roman nose bridge
+          horseShape.bezierCurveTo(0.86, 1.14, 0.80, 0.98, 0.64, 0.96);     // Sculpted muzzle tip
+          horseShape.lineTo(0.34, 1.02);                                     // Lower jaw / chin
+          horseShape.bezierCurveTo(0.18, 0.98, 0.14, 0.86, 0.24, 0.72);     // Throat latch curve
+          horseShape.bezierCurveTo(0.46, 0.48, 0.48, 0.20, 0.38, 0.0);      // Proud arched chest
+          horseShape.closePath();
 
-          // Swept muscular neck (angled forward)
-          const neckGeo = new THREE.BoxGeometry(0.56, 1.15, 0.72);
-          const neck = new THREE.Mesh(neckGeo);
-          neck.position.set(0, 1.16, 0.08);
-          neck.rotation.x = -0.32;
-          neck.castShadow = true;
+          const extrudeOpts = {
+            depth: 0.44,
+            bevelEnabled: true,
+            bevelSegments: 4,
+            steps: 1,
+            bevelSize: 0.11,
+            bevelThickness: 0.12,
+            curveSegments: 16
+          };
+          const bustGeo = new THREE.ExtrudeGeometry(horseShape, extrudeOpts);
+          bustGeo.center();
+          // Orient profile so horse faces +Z cleanly
+          bustGeo.rotateY(-Math.PI / 2);
+          bustGeo.computeVertexNormals();
 
-          // Arched mane spine (swept back with crest ridges)
-          const maneGroup = new THREE.Group();
-          const maneSpine = new THREE.Mesh(new THREE.BoxGeometry(0.24, 1.10, 0.35));
-          maneSpine.position.set(0, 1.34, -0.32);
-          maneSpine.rotation.x = 0.28;
-          maneGroup.add(maneSpine);
-          for (let i = 0; i < 3; i++) {
-            const tuft = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.22, 0.18));
-            tuft.position.set(0, 1.05 + i * 0.30, -0.40 - i * 0.06);
-            tuft.rotation.x = 0.35;
-            maneGroup.add(tuft);
-          }
+          const horseMesh = new THREE.Mesh(bustGeo);
+          horseMesh.position.set(0, 1.56, 0.06);
+          horseMesh.castShadow = true;
+          horseMesh.receiveShadow = true;
 
-          // Equestrian head volume
-          const headGeo = new THREE.BoxGeometry(0.64, 0.68, 0.85);
-          const head = new THREE.Mesh(headGeo);
-          head.position.set(0, 1.82, 0.24);
-          head.rotation.x = -0.42;
-          head.castShadow = true;
+          // Sculpted collar accent ring where bust meets pedestal
+          const collarRing = new THREE.Mesh(new THREE.TorusGeometry(0.60, 0.048, 10, 28));
+          collarRing.rotation.x = Math.PI / 2;
+          collarRing.position.y = 0.70;
+          collarRing.name = 'metallic_accent';
 
-          // Tapered muzzle / snout
-          const snoutGeo = new THREE.CylinderGeometry(0.20, 0.32, 0.60, 16);
-          const snout = new THREE.Mesh(snoutGeo);
-          snout.rotation.x = Math.PI / 2.3;
-          snout.position.set(0, 1.62, 0.72);
-          snout.castShadow = true;
-
-          // Cheek / jaw flare
-          const jawGeo = new THREE.SphereGeometry(0.32, 16, 16);
-          const jaw = new THREE.Mesh(jawGeo);
-          jaw.scale.set(0.95, 0.80, 1.15);
-          jaw.position.set(0, 1.68, 0.14);
-
-          // Alert equine ears
-          const earGeo = new THREE.ConeGeometry(0.11, 0.34, 8);
+          // Paired sculpted ear tips for 3D depth from front/rear angles
+          const earGeo = new THREE.ConeGeometry(0.095, 0.32, 10);
           const earL = new THREE.Mesh(earGeo);
-          earL.position.set(-0.20, 2.24, 0.06);
-          earL.rotation.set(-0.20, 0, -0.22);
+          earL.position.set(-0.18, 2.38, -0.02);
+          earL.rotation.set(-0.18, 0, -0.22);
+          earL.castShadow = true;
           const earR = new THREE.Mesh(earGeo);
-          earR.position.set(0.20, 2.24, 0.06);
-          earR.rotation.set(-0.20, 0, 0.22);
+          earR.position.set(0.18, 2.38, -0.02);
+          earR.rotation.set(-0.18, 0, 0.22);
+          earR.castShadow = true;
 
-          horseBust.add(neck, maneGroup, head, snout, jaw, earL, earR);
-          pieceGroup.add(knightBase, horseBust);
+          pieceGroup.add(knightBase, horseMesh, collarRing, earL, earR);
           break;
         }
 
@@ -1173,8 +1278,11 @@
           }
         }
 
-        if (!inMotion && p.col !== undefined && p.row !== undefined && !p.hasMoved) {
-          // Stationary unmoved piece: ALWAYS place precisely at canonical tile coordinates
+        const hasMovedPhysically = (p.originX !== undefined && p.originY !== undefined)
+          ? (Math.hypot(p.x - p.originX, p.y - p.originY) > 0.8)
+          : Boolean(p.hasMoved);
+        if (!inMotion && p.col !== undefined && p.row !== undefined && !hasMovedPhysically) {
+          // Stationary piece still on opening square: snap precisely to canonical tile coordinates
           pos3D = this.tileToWorld(p.col, p.row);
         } else if (isFinite(p.x) && isFinite(p.y)) {
           pos3D = this.boardToWorld(p.x, p.y);
@@ -1192,12 +1300,13 @@
         let hopTiltX = 0;
         let hopTiltZ = 0;
         let leapHeight = 0;
+        let leapPitch = 0;
 
         if (p.type === 'knight' && p.isLeaping) {
-          // Special high-arc vaulting leap for knights
+          // Special high-arc vaulting leap for knights (pitch assigned, never accumulated!)
           const progress = Math.min(1.0, (p.leapDistTraveled || 0) / (p.leapMaxDist || 140));
           leapHeight = Math.sin(progress * Math.PI) * 3.4;
-          meshGroup.rotation.x -= Math.sin(progress * Math.PI) * 0.32;
+          leapPitch = -Math.sin(progress * Math.PI) * 0.28;
 
           // Knight touchdown impact
           if (progress > 0.90 && meshGroup.userData.wasAirborne) {
@@ -1277,14 +1386,15 @@
           wobbleZ = Math.cos(meshGroup.userData.wobblePhase * 0.85) * meshGroup.userData.wobbleAmp;
         }
 
-        // 6. 3D Elevation & Grounding
+        // 6. 3D Elevation & Grounding (frame-rate independent exponential damping)
         const BASE_ELEVATION = 0.08;
         const targetElev = BASE_ELEVATION + dragElev + leapHeight + hopElev;
+        const elevAlpha = 1 - Math.exp(-Math.max(0.001, dt) * 20);
         meshGroup.position.x = pos3D.x;
         meshGroup.position.z = pos3D.z;
-        meshGroup.position.y = THREE.MathUtils.lerp(meshGroup.position.y, targetElev, 0.42);
+        meshGroup.position.y = THREE.MathUtils.lerp(meshGroup.position.y, targetElev, elevAlpha);
 
-        // Contact shadow position & opacity tracking height
+        // Contact shadow position & opacity tracking THIS piece's own height
         const shadowMesh = meshGroup.userData.shadowMesh;
         if (shadowMesh) {
           shadowMesh.position.y = 0.085 - meshGroup.position.y;
@@ -1296,66 +1406,69 @@
 
         meshGroup.visible = true;
 
-        // 7. Velocity-based dynamic tilt / inertia or slingshot drag tension tilt
+        // 7. Velocity-based dynamic tilt / inertia (stored separately so hop/wobble/leap NEVER accumulate!)
+        const tiltAlpha = 1 - Math.exp(-Math.max(0.001, dt) * 14);
+        let goalTiltX = 0;
+        let goalTiltZ = 0;
         if (isSelected && this.arena.isDragging) {
           const aimVec = (typeof this.arena.getAimVector === 'function')
             ? this.arena.getAimVector(p)
             : { pullX: this.arena.dragScreenAnchor.x - this.arena.dragScreenCurrent.x, pullY: this.arena.dragScreenAnchor.y - this.arena.dragScreenCurrent.y, dist: 0, angle: 0 };
-          let pullX = aimVec.pullX;
-          let pullY = aimVec.pullY;
-          const dist = aimVec.dist || Math.hypot(pullX, pullY);
-          const angle = aimVec.angle !== undefined ? aimVec.angle : Math.atan2(pullY, pullX);
-          const tiltAmount = Math.min(0.35, (dist / this.arena.maxPullDistance) * 0.35);
-          meshGroup.rotation.x = THREE.MathUtils.lerp(meshGroup.rotation.x, -Math.sin(angle) * tiltAmount, 0.25);
-          meshGroup.rotation.z = THREE.MathUtils.lerp(meshGroup.rotation.z, Math.cos(angle) * tiltAmount, 0.25);
+          const dist = aimVec.dist || Math.hypot(aimVec.pullX, aimVec.pullY);
+          const angle = aimVec.angle !== undefined ? aimVec.angle : Math.atan2(aimVec.pullY, aimVec.pullX);
+          const tiltAmount = Math.min(0.32, (dist / this.arena.maxPullDistance) * 0.32);
+          goalTiltX = -Math.sin(angle) * tiltAmount;
+          goalTiltZ = Math.cos(angle) * tiltAmount;
         } else if (speed > 0.4) {
-          const tiltMax = 0.22;
+          const tiltMax = 0.20;
           const angle = Math.atan2(p.vy, p.vx);
-          meshGroup.rotation.z = THREE.MathUtils.lerp(meshGroup.rotation.z, -Math.cos(angle) * Math.min(tiltMax, speed * 0.025), 0.2);
-          meshGroup.rotation.x = THREE.MathUtils.lerp(meshGroup.rotation.x, Math.sin(angle) * Math.min(tiltMax, speed * 0.025), 0.2);
-        } else {
-          meshGroup.rotation.z = THREE.MathUtils.lerp(meshGroup.rotation.z, 0, 0.2);
-          meshGroup.rotation.x = THREE.MathUtils.lerp(meshGroup.rotation.x, 0, 0.2);
+          goalTiltZ = -Math.cos(angle) * Math.min(tiltMax, speed * 0.024);
+          goalTiltX = Math.sin(angle) * Math.min(tiltMax, speed * 0.024);
+        }
+        meshGroup.userData.baseTiltX = THREE.MathUtils.lerp(meshGroup.userData.baseTiltX || 0, goalTiltX, tiltAlpha);
+        meshGroup.userData.baseTiltZ = THREE.MathUtils.lerp(meshGroup.userData.baseTiltZ || 0, goalTiltZ, tiltAlpha);
+
+        // Assign clean non-accumulating pitch/roll + physics-driven angular spin
+        meshGroup.rotation.x = meshGroup.userData.baseTiltX + leapPitch + hopTiltX + wobbleX;
+        meshGroup.rotation.z = meshGroup.userData.baseTiltZ + hopTiltZ + wobbleZ;
+        if (pieceModel && typeof p.spinAngle === 'number' && isFinite(p.spinAngle)) {
+          const baseYaw = meshGroup.userData.baseYaw !== undefined ? meshGroup.userData.baseYaw : pieceModel.rotation.y;
+          meshGroup.userData.baseYaw = baseYaw;
+          pieceModel.rotation.y = baseYaw + p.spinAngle;
         }
 
-        // Layer in the hop tilt and decaying wobble
-        meshGroup.rotation.x += hopTiltX + wobbleX;
-        meshGroup.rotation.z += hopTiltZ + wobbleZ;
-
-        // Dynamic Collision Impact Flash in 3D
-        if (p.hitFlash && p.hitFlash > 0) {
-          meshGroup.traverse(child => {
-            if (child.isMesh && child.material && child.material.emissive) {
-              child.material.emissive.setHex(0xff3333);
-              child.material.emissiveIntensity = p.hitFlash * 0.85;
-            }
-          });
-        } else {
-          meshGroup.traverse(child => {
-            if (child.isMesh && child.material && child.material.emissive && child.name !== 'veteran_star_mesh') {
-              child.material.emissiveIntensity = 0;
-            }
-          });
+        // Per-piece collision impact ring flash (never mutates shared piece materials or breaks Cyber/Crystal glow!)
+        const hitRing = meshGroup.userData.hitRing;
+        if (hitRing) {
+          if (p.hitFlash && p.hitFlash > 0.02) {
+            hitRing.visible = true;
+            hitRing.position.y = 0.095 - meshGroup.position.y;
+            const hrScale = 1.0 + (1.0 - Math.min(1, p.hitFlash)) * 0.55;
+            hitRing.scale.set(hrScale, hrScale, 1);
+            hitRing.material.opacity = Math.min(0.95, p.hitFlash * 0.95);
+          } else {
+            hitRing.visible = false;
+          }
         }
 
-        // Veteran Pawn 3D Golden Star
-        const star = meshGroup.getObjectByName('veteran_star');
+        // Veteran Pawn 3D Golden Star (cached ref — zero getObjectByName per frame)
+        const star = meshGroup.userData.veteranStar;
         if (star) {
           if (p.type === 'pawn' && !p.promoted && p.killedNonPawn) {
             star.visible = true;
-            star.rotation.y += 0.035;
+            star.rotation.y += dt * 2.1;
             star.position.y = 2.85 + Math.sin(now / 240) * 0.12;
           } else {
             star.visible = false;
           }
         }
 
-        // Braced / Phalanx 3D Defense Glyph
-        const phalanxRing = meshGroup.getObjectByName('phalanx_ring');
+        // Braced / Phalanx 3D Defense Glyph (cached ref — zero getObjectByName per frame)
+        const phalanxRing = meshGroup.userData.phalanxRing;
         if (phalanxRing) {
           if (p.isBraced && !p.inMotion && p.type !== 'king') {
             phalanxRing.visible = true;
-            phalanxRing.rotation.y += 0.015;
+            phalanxRing.rotation.y += dt * 0.9;
             phalanxRing.position.y = 0.05 - meshGroup.position.y;
             phalanxRing.material.opacity = 0.45 + Math.sin(now / 280) * 0.25;
           } else {
@@ -1420,63 +1533,98 @@
         }
       }
 
-      // Contact shadow beneath piece
-      const shadowMesh = new THREE.Mesh(
-        new THREE.PlaneGeometry(2.4, 2.4),
-        this.materials.contactShadow
-      );
-      shadowMesh.rotation.x = -Math.PI / 2;
+      // Ensure shared geometries/materials exist once (zero redundant allocation across 32 pieces)
+      if (!this._shared.shadowGeo) {
+        this._shared.shadowGeo = new THREE.PlaneGeometry(2.4, 2.4);
+        this._shared.shadowGeo.rotateX(-Math.PI / 2);
+      }
+      if (!this._shared.hitMat) {
+        this._shared.hitMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false });
+      }
+      if (!this._shared.hitGeos) {
+        this._shared.hitGeos = {
+          pawn: new THREE.CylinderGeometry(0.80, 0.90, 2.0, 12),
+          tall: new THREE.CylinderGeometry(0.88, 0.98, 3.0, 12),
+          mid:  new THREE.CylinderGeometry(0.88, 0.98, 2.5, 12)
+        };
+      }
+      if (!this._shared.starGeo) {
+        this._shared.starGeo = new THREE.OctahedronGeometry(0.38, 0);
+        this._shared.starGeo.scale(1.0, 1.45, 0.45);
+        this._shared.starMat = new THREE.MeshStandardMaterial({
+          color: 0xffd700,
+          emissive: 0xffb700,
+          emissiveIntensity: 0.50,
+          roughness: 0.18,
+          metalness: 0.92
+        });
+      }
+      if (!this._shared.phalanxGeo) {
+        this._shared.phalanxGeo = new THREE.RingGeometry(1.18, 1.32, 28);
+        this._shared.phalanxGeo.rotateX(-Math.PI / 2);
+      }
+      if (!this._shared.hitRingGeo) {
+        this._shared.hitRingGeo = new THREE.RingGeometry(0.75, 1.28, 24);
+        this._shared.hitRingGeo.rotateX(-Math.PI / 2);
+      }
+
+      // Per-piece contact shadow (cloned material so leaping Knight never fades allies' shadows!)
+      const shadowMat = this.materials.contactShadow.clone();
+      const shadowMesh = new THREE.Mesh(this._shared.shadowGeo, shadowMat);
       shadowMesh.position.y = 0.005;
       shadowMesh.name = 'contact_shadow';
-      shadowMesh.raycast = () => {}; // Prevent shadow from intercepting raycasts
+      shadowMesh.raycast = () => {};
       group.add(shadowMesh);
 
-      // Precision Raycast Hit Cylinder
+      // Precision Raycast Hit Cylinder (shared geometry & material)
       const hH = piece.type === 'pawn' ? 2.0 : (piece.type === 'king' || piece.type === 'queen' ? 3.0 : 2.5);
-      const hitRadiusTop = piece.type === 'pawn' ? 0.80 : 0.88;
-      const hitRadiusBottom = piece.type === 'pawn' ? 0.90 : 0.98;
-      const hitGeo = new THREE.CylinderGeometry(hitRadiusTop, hitRadiusBottom, hH, 16);
-      const hitMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false });
-      const hitMesh = new THREE.Mesh(hitGeo, hitMat);
+      const hitGeo = piece.type === 'pawn' ? this._shared.hitGeos.pawn
+                   : (piece.type === 'king' || piece.type === 'queen' ? this._shared.hitGeos.tall : this._shared.hitGeos.mid);
+      const hitMesh = new THREE.Mesh(hitGeo, this._shared.hitMat);
       hitMesh.position.y = hH / 2;
       hitMesh.userData = { pieceId: piece.id, piece: piece };
       group.add(hitMesh);
 
-      // Veteran Golden Star 3D Finial
+      // Veteran Golden Star 3D Finial (shared geometry & material)
       const starGroup = new THREE.Group();
       starGroup.name = 'veteran_star';
-      const starMat = new THREE.MeshStandardMaterial({
-        color: 0xffd700,
-        emissive: 0xffb700,
-        emissiveIntensity: 0.50,
-        roughness: 0.18,
-        metalness: 0.92
-      });
-      const starGeom = new THREE.OctahedronGeometry(0.38, 0);
-      starGeom.scale(1.0, 1.45, 0.45);
-      const starMesh = new THREE.Mesh(starGeom, starMat);
+      const starMesh = new THREE.Mesh(this._shared.starGeo, this._shared.starMat);
       starMesh.name = 'veteran_star_mesh';
       starGroup.add(starMesh);
       starGroup.position.y = 2.85;
       starGroup.visible = false;
+      starGroup.raycast = () => {};
       group.add(starGroup);
 
-      // Braced Phalanx Defensive Floor Ring
-      const phalanxRingGeo = new THREE.RingGeometry(1.22, 1.38, 32);
-      phalanxRingGeo.rotateX(-Math.PI / 2);
+      // Braced Phalanx Defensive Floor Ring (cloned material for per-piece opacity)
       const phalanxMat = new THREE.MeshBasicMaterial({
         color: 0x00e1d9,
         side: THREE.DoubleSide,
         transparent: true,
-        opacity: 0.65,
+        opacity: 0.55,
         depthWrite: false
       });
-      const phalanxMesh = new THREE.Mesh(phalanxRingGeo, phalanxMat);
+      const phalanxMesh = new THREE.Mesh(this._shared.phalanxGeo, phalanxMat);
       phalanxMesh.name = 'phalanx_ring';
       phalanxMesh.position.y = 0.05;
       phalanxMesh.visible = false;
       phalanxMesh.raycast = () => {};
       group.add(phalanxMesh);
+
+      // Per-piece Hit Flash Impact Ring (isolated flash with zero shared-material corruption!)
+      const hitRingMat = new THREE.MeshBasicMaterial({
+        color: 0xff3b4e,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0,
+        depthWrite: false
+      });
+      const hitRingMesh = new THREE.Mesh(this._shared.hitRingGeo, hitRingMat);
+      hitRingMesh.name = 'hit_flash_ring';
+      hitRingMesh.position.y = 0.095;
+      hitRingMesh.visible = false;
+      hitRingMesh.raycast = () => {};
+      group.add(hitRingMesh);
 
       group.add(pieceModel);
       group.userData = {
@@ -1485,6 +1633,12 @@
         piece: piece,
         shadowMesh,
         pieceModel,
+        veteranStar: starGroup,
+        phalanxRing: phalanxMesh,
+        hitRing: hitRingMesh,
+        baseYaw: pieceModel.rotation.y,
+        baseTiltX: 0,
+        baseTiltZ: 0,
         baseScale: scaleFactor,
         squash: 1.0,
         hopPhase: 0,
@@ -1579,14 +1733,16 @@
         });
 
         // 4. Shimmering Inner Aegis Forcefield Shield Panels
-        const panelMat = new THREE.MeshPhysicalMaterial({
+        // IMPORTANT: No `transmission` property here! Three.js transmission forces a full extra
+        // offscreen scene render pass + mipmap blur every single frame (halving FPS on both Kings).
+        const panelMat = new THREE.MeshStandardMaterial({
           color: beaconColor,
           transparent: true,
-          opacity: 0.26,
-          roughness: 0.10,
-          transmission: 0.78,
+          opacity: 0.24,
+          roughness: 0.14,
+          metalness: 0.20,
           emissive: beaconColor,
-          emissiveIntensity: 0.35,
+          emissiveIntensity: 0.45,
           side: THREE.DoubleSide,
           depthWrite: false
         });
@@ -2014,6 +2170,45 @@
       this.aimReticleMesh = new THREE.Mesh(ringGeo, ringMat);
       this.aimReticleMesh.visible = false;
       this.scene.add(this.aimReticleMesh);
+
+      // 5. Predicted Bank-Shot Rebound Path
+      const reboundGeo = new THREE.BufferGeometry();
+      reboundGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(2 * 3), 3));
+      const reboundMat = new THREE.LineDashedMaterial({
+        color: 0x00e1d9,
+        dashSize: 0.45,
+        gapSize: 0.28,
+        transparent: true,
+        opacity: 0.85
+      });
+      this.aimReboundMesh = new THREE.Line(reboundGeo, reboundMat);
+      this.aimReboundMesh.visible = false;
+      this.scene.add(this.aimReboundMesh);
+
+      // 6. Billiard Ghost-Ball Contact Ring & Deflection Arrow
+      const ghostGeo = new THREE.RingGeometry(0.68, 0.92, 32);
+      ghostGeo.rotateX(-Math.PI / 2);
+      const ghostMat = new THREE.MeshBasicMaterial({
+        color: 0x00e1d9,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.85,
+        depthWrite: false
+      });
+      this.aimGhostBallMesh = new THREE.Mesh(ghostGeo, ghostMat);
+      this.aimGhostBallMesh.visible = false;
+      this.scene.add(this.aimGhostBallMesh);
+
+      const deflectGeo = new THREE.BufferGeometry();
+      deflectGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(2 * 3), 3));
+      const deflectMat = new THREE.LineBasicMaterial({
+        color: 0xff6b81,
+        transparent: true,
+        opacity: 0.9
+      });
+      this.aimDeflectMesh = new THREE.Line(deflectGeo, deflectMat);
+      this.aimDeflectMesh.visible = false;
+      this.scene.add(this.aimDeflectMesh);
     }
 
     updateAimVisuals() {
@@ -2049,27 +2244,45 @@
 
       if (active && selPiece) {
         const startPos = this.boardToWorld(selPiece.x, selPiece.y);
-        const aimLen = 3.5 + power * 9.5; // World units
-
-        // Derive angle in world space (aim forward toward enemy lines)
         const dirX = Math.cos(angle);
         const dirZ = Math.sin(angle);
-
-        const endX = startPos.x + dirX * aimLen;
-        const endZ = startPos.z + dirZ * aimLen;
-
         const isMaxPower = power > 0.85;
         const aimColor = isMaxPower ? 0xff3b4e : 0xffd700;
 
-        // Build smooth 3D parabolic trajectory arc
+        // 1. Memoized logical shot prediction FIRST so trajectory terminates cleanly at impact!
+        const predSig = `${selPiece.id}|${angle.toFixed(3)}|${power.toFixed(2)}|${this.arena.turns || 0}`;
+        let pred = this._cachedAimPred;
+        if (predSig !== this._lastAimPredSig) {
+          this._lastAimPredSig = predSig;
+          pred = (typeof this.arena.computeShotPrediction === 'function')
+            ? this.arena.computeShotPrediction(selPiece, dirX, dirZ, power)
+            : null;
+          this._cachedAimPred = pred;
+        }
+        if (typeof this.arena.updateShotTelemetryUI === 'function') {
+          this.arena.updateShotTelemetryUI(true, power, pred);
+        }
+
+        const defaultLen = 3.5 + power * 9.5;
+        let endX = startPos.x + dirX * defaultLen;
+        let endZ = startPos.z + dirZ * defaultLen;
+        let hasExactHit = false;
+        if (pred && pred.hitX !== undefined && pred.hitY !== undefined) {
+          const hitW = this.boardToWorld(pred.hitX, pred.hitY);
+          endX = hitW.x;
+          endZ = hitW.z;
+          hasExactHit = true;
+        }
+
+        // 2. Logically accurate trajectory: Knights arc cleanly over obstacles; ground pieces glide flat!
         const posAttr = this.aimTrajectoryMesh.geometry.attributes.position;
         const ARC_COUNT = 24;
-        const apexHeight = 0.5 + power * 1.8;
+        const apexHeight = selPiece.type === 'knight' ? (1.4 + power * 1.4) : 0.04;
         for (let i = 0; i < ARC_COUNT; i++) {
           const t = i / (ARC_COUNT - 1);
           const px = THREE.MathUtils.lerp(startPos.x, endX, t);
           const pz = THREE.MathUtils.lerp(startPos.z, endZ, t);
-          const py = 0.35 + Math.sin(t * Math.PI) * apexHeight;
+          const py = 0.24 + Math.sin(t * Math.PI) * apexHeight;
           posAttr.setXYZ(i, px, py, pz);
         }
         posAttr.needsUpdate = true;
@@ -2077,7 +2290,7 @@
         this.aimTrajectoryMesh.computeLineDistances();
         this.aimTrajectoryMesh.visible = true;
 
-        // Update Tension Band stretching from anchor to lifted piece
+        // 3. Subtle tension tether from board square to lifted piece
         if (this.aimBandMesh) {
           const meshGroup = this.pieceMeshes.get(selPiece.id);
           const pieceY = meshGroup ? meshGroup.position.y : 1.4;
@@ -2089,18 +2302,68 @@
           this.aimBandMesh.visible = true;
         }
 
-        // Update Arrowhead
-        this.aimArrowMesh.position.set(endX, 0.4, endZ);
-        this.aimArrowMesh.lookAt(endX + dirX, 0.4, endZ + dirZ);
-        this.aimArrowMesh.material.color.setHex(aimColor);
-        this.aimArrowMesh.visible = true;
+        // 4. Minimalistic Arrowhead (hidden cleanly when ghost-ball contact ring is displayed)
+        if (!hasExactHit) {
+          this.aimArrowMesh.position.set(endX, 0.28, endZ);
+          this.aimArrowMesh.lookAt(endX + dirX, 0.28, endZ + dirZ);
+          this.aimArrowMesh.material.color.setHex(aimColor);
+          this.aimArrowMesh.visible = true;
+        } else {
+          this.aimArrowMesh.visible = false;
+        }
 
-        // Update Reticle
+        // 5. Sleek breathing Power Reticle around Piece Anchor
+        const pulse = 1.0 + Math.sin(performance.now() * 0.008) * 0.04;
         this.aimReticleMesh.position.set(startPos.x, 0.06, startPos.z);
-        this.aimReticleMesh.rotation.y += 0.04;
-        this.aimReticleMesh.scale.set(1 + power * 0.3, 1 + power * 0.3, 1);
+        this.aimReticleMesh.rotation.y += 0.025;
+        this.aimReticleMesh.scale.set((1 + power * 0.26) * pulse, (1 + power * 0.26) * pulse, 1);
         this.aimReticleMesh.material.color.setHex(aimColor);
         this.aimReticleMesh.visible = true;
+
+        if (pred && this.aimGhostBallMesh) {
+          const ghostPulse = 0.96 + Math.sin(performance.now() * 0.009) * 0.06;
+          this.aimGhostBallMesh.scale.set(ghostPulse, ghostPulse, 1);
+          if (pred.kind === 'piece' && pred.target) {
+            const tgtW = this.boardToWorld(pred.target.x, pred.target.y);
+            this.aimGhostBallMesh.position.set(endX, 0.14, endZ);
+            this.aimGhostBallMesh.material.color.setHex(pred.isEnemy ? 0xff5268 : 0x38bdf8);
+            this.aimGhostBallMesh.visible = true;
+
+            if (this.aimDeflectMesh && pred.deflectX !== undefined) {
+              const dLen = 2.4 + power * 2.8;
+              const da = this.aimDeflectMesh.geometry.attributes.position;
+              da.setXYZ(0, tgtW.x, 0.22, tgtW.z);
+              da.setXYZ(1, tgtW.x + pred.deflectX * dLen, 0.22, tgtW.z + pred.deflectY * dLen);
+              da.needsUpdate = true;
+              this.aimDeflectMesh.material.color.setHex(pred.isEnemy ? 0xff5268 : 0x38bdf8);
+              this.aimDeflectMesh.visible = true;
+            }
+            if (this.aimReboundMesh) this.aimReboundMesh.visible = false;
+          } else if (pred.kind === 'wall' && pred.reboundEndX !== undefined) {
+            const rebW = this.boardToWorld(pred.reboundEndX, pred.reboundEndY);
+            this.aimGhostBallMesh.position.set(endX, 0.14, endZ);
+            this.aimGhostBallMesh.material.color.setHex(0x00e1d9);
+            this.aimGhostBallMesh.visible = true;
+
+            if (this.aimReboundMesh) {
+              const ra = this.aimReboundMesh.geometry.attributes.position;
+              ra.setXYZ(0, endX, 0.24, endZ);
+              ra.setXYZ(1, rebW.x, 0.24, rebW.z);
+              ra.needsUpdate = true;
+              this.aimReboundMesh.computeLineDistances();
+              this.aimReboundMesh.visible = true;
+            }
+            if (this.aimDeflectMesh) this.aimDeflectMesh.visible = false;
+          } else {
+            this.aimGhostBallMesh.visible = false;
+            if (this.aimReboundMesh) this.aimReboundMesh.visible = false;
+            if (this.aimDeflectMesh) this.aimDeflectMesh.visible = false;
+          }
+        } else {
+          if (this.aimGhostBallMesh) this.aimGhostBallMesh.visible = false;
+          if (this.aimReboundMesh) this.aimReboundMesh.visible = false;
+          if (this.aimDeflectMesh) this.aimDeflectMesh.visible = false;
+        }
         return;
       }
 
@@ -2108,6 +2371,14 @@
       if (this.aimBandMesh) this.aimBandMesh.visible = false;
       this.aimArrowMesh.visible = false;
       this.aimReticleMesh.visible = false;
+      if (this.aimGhostBallMesh) this.aimGhostBallMesh.visible = false;
+      if (this.aimReboundMesh) this.aimReboundMesh.visible = false;
+      if (this.aimDeflectMesh) this.aimDeflectMesh.visible = false;
+      this._lastAimPredSig = '';
+      this._cachedAimPred = null;
+      if (this.arena && typeof this.arena.updateShotTelemetryUI === 'function') {
+        this.arena.updateShotTelemetryUI(false);
+      }
     }
 
     tileToWorld(col, row) {
@@ -2642,22 +2913,31 @@
       const badge = document.getElementById('threePieceHoverBadge');
       const hPiece = this.arena.hoveredPiece || (this.arena.isDragging ? this.arena.selectedPiece : null);
 
-      if (hPiece && !hPiece.dead && badge && this.container) {
+      if (hPiece && !hPiece.dead && badge && this.container && this.renderer) {
         const pos3D = this.boardToWorld(hPiece.x, hPiece.y);
-        const screenV = new THREE.Vector3(pos3D.x, 3.2, pos3D.z).project(this.camera);
-        const rect = this.renderer.domElement.getBoundingClientRect();
-        const screenX = (screenV.x * 0.5 + 0.5) * rect.width;
-        const screenY = (-screenV.y * 0.5 + 0.5) * rect.height;
+        this._tmpVecA.set(pos3D.x, 3.2, pos3D.z).project(this.camera);
+        const w = this.container.clientWidth || 960;
+        const h = this.container.clientHeight || 720;
+        const screenX = Math.round((this._tmpVecA.x * 0.5 + 0.5) * w);
+        const screenY = Math.round((-this._tmpVecA.y * 0.5 + 0.5) * h);
 
-        badge.style.left = screenX + 'px';
-        badge.style.top = screenY + 'px';
-        const teamCap = hPiece.team.toUpperCase();
-        const typeCap = hPiece.type.toUpperCase();
+        if (Math.abs(screenX - this._lastHoverX) > 0.5 || Math.abs(screenY - this._lastHoverY) > 0.5) {
+          this._lastHoverX = screenX;
+          this._lastHoverY = screenY;
+          badge.style.left = '0px';
+          badge.style.top = '0px';
+          badge.style.transform = `translate3d(${screenX}px, ${screenY}px, 0) translate(-50%, -100%)`;
+        }
         const hpVal = Math.round(hPiece.hp);
-        badge.innerHTML = `<span class="hover-name">${teamCap} ${typeCap}</span><span class="hover-hp">${hpVal}/${hPiece.maxHp} HP</span>`;
-        badge.style.display = 'block';
-      } else if (badge) {
+        const hoverKey = `${hPiece.id}|${hpVal}`;
+        if (hoverKey !== this._lastHoverKey) {
+          this._lastHoverKey = hoverKey;
+          badge.innerHTML = `<span class="hover-name">${hPiece.team.toUpperCase()} ${hPiece.type.toUpperCase()}</span><span class="hover-hp">${hpVal}/${hPiece.maxHp} HP</span>`;
+        }
+        if (badge.style.display !== 'block') badge.style.display = 'block';
+      } else if (badge && badge.style.display !== 'none') {
         badge.style.display = 'none';
+        this._lastHoverKey = '';
       }
     }
 
@@ -2726,32 +3006,26 @@
           item.meshGroup.position.y = item.y;
         }
 
-        // 3. Smooth dissolve fade out in the final 50% of tumble
+        // 3. Smooth scale-shrink vanish in the final 50% of tumble
+        // (NEVER mutate opacity on SHARED piece materials, which would make every surviving piece turn transparent!)
         if (item.life > item.maxLife * 0.50) {
           const fadeProgress = (item.life - item.maxLife * 0.50) / (item.maxLife * 0.50);
-          const opacity = Math.max(0, 1.0 - fadeProgress);
-          item.meshGroup.traverse(child => {
-            if (child.isMesh && child.material) {
-              child.material.transparent = true;
-              child.material.opacity = opacity;
-            }
-          });
+          const s = Math.max(0.01, 1.0 - fadeProgress);
+          item.meshGroup.scale.set(s, s, s);
         }
 
-        // 4. Remove completely after maxLife and dispose geometries & materials
+        // 4. Remove cleanly after maxLife (NEVER dispose shared geometries or materials!)
         if (item.life >= item.maxLife) {
           if (item.meshGroup.parent) {
             item.meshGroup.parent.remove(item.meshGroup);
           }
-          item.meshGroup.traverse(child => {
-            if (child.isMesh) {
-              if (child.geometry) child.geometry.dispose();
-              if (child.material) {
-                if (Array.isArray(child.material)) child.material.forEach(m => m.dispose());
-                else child.material.dispose();
-              }
-            }
-          });
+          // Only dispose per-piece cloned overlay materials
+          const ud = item.meshGroup.userData;
+          if (ud) {
+            if (ud.shadowMesh && ud.shadowMesh.material) ud.shadowMesh.material.dispose();
+            if (ud.phalanxRing && ud.phalanxRing.material) ud.phalanxRing.material.dispose();
+            if (ud.hitRing && ud.hitRing.material) ud.hitRing.material.dispose();
+          }
           this.tumblingPieces.splice(i, 1);
         }
       }
@@ -2762,17 +3036,29 @@
         if (item.meshGroup && item.meshGroup.parent) {
           item.meshGroup.parent.remove(item.meshGroup);
         }
+        const ud = item.meshGroup && item.meshGroup.userData;
+        if (ud) {
+          if (ud.shadowMesh && ud.shadowMesh.material) ud.shadowMesh.material.dispose();
+          if (ud.phalanxRing && ud.phalanxRing.material) ud.phalanxRing.material.dispose();
+          if (ud.hitRing && ud.hitRing.material) ud.hitRing.material.dispose();
+        }
       }
       this.tumblingPieces = [];
       if (this.defeatedPieceIds) this.defeatedPieceIds.clear();
       for (const p of this.landingDustParticles) {
-        if (p.mesh && p.mesh.parent) {
-          p.mesh.parent.remove(p.mesh);
-        }
-        if (p.mesh && p.mesh.geometry) p.mesh.geometry.dispose();
+        if (p.mesh && p.mesh.parent) p.mesh.parent.remove(p.mesh);
         if (p.mat) p.mat.dispose();
       }
       this.landingDustParticles = [];
+      for (const pt of this.particles3D) {
+        if (pt.mesh && pt.mesh.parent) pt.mesh.parent.remove(pt.mesh);
+      }
+      this.particles3D = [];
+      for (const sw of this.shockwaves3D) {
+        if (sw.mesh && sw.mesh.parent) sw.mesh.parent.remove(sw.mesh);
+        if (sw.mesh && sw.mesh.material) sw.mesh.material.dispose();
+      }
+      this.shockwaves3D = [];
     }
 
     /* -------------------------------------------------------------
@@ -2780,37 +3066,42 @@
     ------------------------------------------------------------- */
     spawnLandingDust(x, z, intensity = 1.0) {
       if (!this.vfxGroup) return;
-      const ringGeo = new THREE.RingGeometry(0.28 * intensity, 0.72 * intensity, 24);
+      if (this.landingDustParticles.length >= 24) return;
+      if (!this._shared.dustGeo) {
+        this._shared.dustGeo = new THREE.RingGeometry(0.28, 0.72, 20);
+        this._shared.dustGeo.rotateX(-Math.PI / 2);
+      }
       const ringMat = new THREE.MeshBasicMaterial({
         color: 0xdfd7ca,
         transparent: true,
-        opacity: 0.55,
+        opacity: 0.50,
         side: THREE.DoubleSide,
         depthWrite: false
       });
-      const ring = new THREE.Mesh(ringGeo, ringMat);
-      ring.rotation.x = -Math.PI / 2;
+      const ring = new THREE.Mesh(this._shared.dustGeo, ringMat);
+      const baseScale = Math.max(0.5, Math.min(2.0, intensity));
+      ring.scale.set(baseScale, baseScale, 1);
       ring.position.set(x, 0.086, z);
       this.vfxGroup.add(ring);
 
       this.landingDustParticles.push({
         mesh: ring,
         mat: ringMat,
-        scaleSpeed: 2.4 * intensity,
-        opacity: 0.55,
-        fadeSpeed: 2.6
+        scaleSpeed: 2.2 * intensity,
+        opacity: 0.50,
+        fadeSpeed: 2.8
       });
     }
 
     updateLandingDust(dt) {
       for (let i = this.landingDustParticles.length - 1; i >= 0; i--) {
         const p = this.landingDustParticles[i];
-        p.mesh.scale.addScalar(p.scaleSpeed * dt);
+        p.mesh.scale.x += p.scaleSpeed * dt;
+        p.mesh.scale.y += p.scaleSpeed * dt;
         p.opacity -= p.fadeSpeed * dt;
         p.mat.opacity = Math.max(0, p.opacity);
         if (p.opacity <= 0) {
           if (p.mesh.parent) p.mesh.parent.remove(p.mesh);
-          if (p.mesh.geometry) p.mesh.geometry.dispose();
           if (p.mat) p.mat.dispose();
           this.landingDustParticles.splice(i, 1);
         }
@@ -2851,12 +3142,12 @@
         this.camera.updateProjectionMatrix();
       }
 
-      // 4. Slingshot Aim Camera Focus Drift (gently frames the piece being aimed)
+      // 4. Slingshot Aim Camera Focus Drift (zero per-frame Vector3 allocations)
       if (isAiming && this.arena.selectedPiece && !this._targetCamPos) {
         const selPos = this.boardToWorld(this.arena.selectedPiece.x, this.arena.selectedPiece.y);
         if (this.controls) {
-          const aimLookTarget = new THREE.Vector3(selPos.x * 0.35, 0.2, selPos.z * 0.35);
-          this.controls.target.lerp(aimLookTarget, Math.min(1.0, dt * 4.0));
+          this._tmpVecB.set(selPos.x * 0.35, 0.2, selPos.z * 0.35);
+          this.controls.target.lerp(this._tmpVecB, Math.min(1.0, dt * 4.0));
         }
       } else if (!this._targetCamPos && this.controls) {
         const defaultLook = (this.cameraPresets[this.activePreset] || this.cameraPresets.tabletop).look;
@@ -2864,14 +3155,13 @@
         const pull = (this._focusPull && nowMs < this._focusPull.until) ? this._focusPull : null;
         const follow = (!pull && this._followPiece && this._followSpeed > 1.2) ? this._followPiece : null;
         if (pull) {
-          // Kill-cam: lean the frame toward the fallen piece, then release
-          const goal = defaultLook.clone().lerp(pull.point, pull.weight);
-          this.controls.target.lerp(goal, Math.min(1.0, dt * 5.5));
+          this._tmpVecB.copy(defaultLook).lerp(pull.point, pull.weight);
+          this.controls.target.lerp(this._tmpVecB, Math.min(1.0, dt * 5.5));
         } else if (follow) {
-          // Action cam: a low-gain drift toward the piece in flight keeps the shot alive without losing the board
           const fp = this.boardToWorld(follow.x, follow.y);
-          const goal = defaultLook.clone().lerp(new THREE.Vector3(fp.x, 0.4, fp.z), 0.22);
-          this.controls.target.lerp(goal, Math.min(1.0, dt * 3.0));
+          this._tmpVecC.set(fp.x, 0.4, fp.z);
+          this._tmpVecB.copy(defaultLook).lerp(this._tmpVecC, 0.22);
+          this.controls.target.lerp(this._tmpVecB, Math.min(1.0, dt * 3.0));
         } else {
           this.controls.target.lerp(defaultLook, Math.min(1.0, dt * 5.0));
         }
@@ -2912,6 +3202,166 @@
     /* -------------------------------------------------------------
        Main 3D Animation & Render Loop
     ------------------------------------------------------------- */
+    onPieceLaunch(piece, powerRatio = 0.7) {
+      if (!piece || !this.scene) return;
+      const mg = this.pieceMeshes.get(piece.id);
+      if (mg && mg.userData) {
+        // Tactile vertical spring-stretch launch anticipation
+        mg.userData.squash = 1.16 + Math.min(0.12, powerRatio * 0.12);
+        mg.userData.wobbleAmp = Math.max(mg.userData.wobbleAmp || 0, 0.08 + powerRatio * 0.06);
+        mg.userData.wobblePhase = 0;
+      }
+      const w = this.boardToWorld(piece.x, piece.y);
+      this.spawnLandingDust(w.x, w.z, 0.65 + powerRatio * 0.55);
+      this.spawn3DSparks(w.x, 0.35, w.z, piece.team === 'white' ? 0xffd700 : 0xff4757, Math.round(5 + powerRatio * 6), 0.5 + powerRatio * 0.45);
+    }
+
+    onWallBounce(side, bx, by, intensity = 1.0) {
+      if (!this.scene || !this.cushionRails) return;
+      if (side && this.cushionFlash[side] !== undefined) {
+        this.cushionFlash[side] = Math.min(1.0, Math.max(this.cushionFlash[side], 0.45 + intensity * 0.55));
+      }
+      const w = this.boardToWorld(bx, by);
+      this.spawnLandingDust(w.x, w.z, Math.min(1.3, 0.45 + intensity * 0.55));
+      this.spawn3DSparks(w.x, 0.32, w.z, 0x00e1d9, Math.min(12, Math.round(5 + intensity * 5)), intensity);
+    }
+
+    onPieceImpact(bx, by, intensity = 1.0, isCritical = false, colorHex = 0xffd700) {
+      if (!this.scene) return;
+      const w = this.boardToWorld(bx, by);
+      this.spawn3DSparks(w.x, 0.85, w.z, isCritical ? 0xff4757 : colorHex, isCritical ? 18 : 10, Math.max(0.65, intensity));
+      this.spawn3DShockwave(w.x, w.z, isCritical ? 0xffd700 : colorHex, isCritical ? 4.4 : 2.6);
+      this.spawnLandingDust(w.x, w.z, isCritical ? 1.6 : 0.9);
+    }
+
+    spawn3DSparks(x, y, z, colorHex = 0xffd700, count = 14, intensity = 1.0) {
+      if (!this.vfxGroup) return;
+      if (!this._shared.sparkGeo) {
+        this._shared.sparkGeo = new THREE.OctahedronGeometry(0.11, 0);
+        this._shared.sparkMats = new Map();
+      }
+      const getSparkMat = (hex) => {
+        let m = this._shared.sparkMats.get(hex);
+        if (!m) {
+          m = new THREE.MeshBasicMaterial({ color: hex });
+          this._shared.sparkMats.set(hex, m);
+        }
+        return m;
+      };
+      const avail = Math.max(0, 96 - this.particles3D.length);
+      const spawnN = Math.min(count, avail);
+      const whiteMat = getSparkMat(0xffffff);
+      const colorMat = getSparkMat(colorHex);
+      for (let i = 0; i < spawnN; i++) {
+        const m = new THREE.Mesh(this._shared.sparkGeo, i % 3 === 0 ? whiteMat : colorMat);
+        m.position.set(x, y, z);
+        const angle = Math.random() * Math.PI * 2;
+        const speed = (2.2 + Math.random() * 5.2) * Math.min(1.8, 0.7 + intensity * 0.55);
+        const up = 2.0 + Math.random() * 4.5 * intensity;
+        this.vfxGroup.add(m);
+        this.particles3D.push({
+          mesh: m,
+          vx: Math.cos(angle) * speed,
+          vy: up,
+          vz: Math.sin(angle) * speed,
+          life: 0,
+          maxLife: 0.34 + Math.random() * 0.24
+        });
+      }
+    }
+
+    spawn3DShockwave(x, z, colorHex = 0xffd700, maxRadius = 3.2) {
+      if (!this.vfxGroup || this.shockwaves3D.length >= 16) return;
+      if (!this._shared.shockGeo) {
+        this._shared.shockGeo = new THREE.RingGeometry(0.28, 0.44, 28);
+        this._shared.shockGeo.rotateX(-Math.PI / 2);
+      }
+      const mat = new THREE.MeshBasicMaterial({
+        color: colorHex,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.85,
+        depthWrite: false
+      });
+      const mesh = new THREE.Mesh(this._shared.shockGeo, mat);
+      mesh.position.set(x, 0.12, z);
+      this.vfxGroup.add(mesh);
+      this.shockwaves3D.push({ mesh, life: 0, maxLife: 0.40, maxRadius });
+    }
+
+    update3DVFX(dt) {
+      // Cushion rail impact glow + tactile physical billiard compression spring-back
+      if (this.cushionRails) {
+        const offsets = { north: [0, -1], south: [0, 1], west: [-1, 0], east: [1, 0] };
+        ['north', 'south', 'west', 'east'].forEach(side => {
+          const val = this.cushionFlash[side];
+          const rail = this.cushionRails[side];
+          if (!rail) return;
+          const [ox, oz] = offsets[side];
+          if (val > 0.01) {
+            const nextVal = Math.max(0, val - dt * 4.2);
+            this.cushionFlash[side] = nextVal;
+            if (rail.material && rail.material.emissive) {
+              rail.material.emissive.setHex(0x00e1d9);
+              rail.material.emissiveIntensity = nextVal * 0.85;
+            }
+            const compress = nextVal * 0.14;
+            if (rail.userData.baseX !== undefined) rail.position.x = rail.userData.baseX + ox * compress;
+            if (rail.userData.baseZ !== undefined) rail.position.z = rail.userData.baseZ + oz * compress;
+          } else {
+            if (rail.material && rail.material.emissive && rail.material.emissiveIntensity !== 0) {
+              rail.material.emissiveIntensity = 0;
+            }
+            if (rail.userData.baseX !== undefined && rail.position.x !== rail.userData.baseX) rail.position.x = rail.userData.baseX;
+            if (rail.userData.baseZ !== undefined && rail.position.z !== rail.userData.baseZ) rail.position.z = rail.userData.baseZ;
+          }
+        });
+      }
+
+      // 3D spark particles with gravity & board bounce (zero material disposal!)
+      for (let i = this.particles3D.length - 1; i >= 0; i--) {
+        const pt = this.particles3D[i];
+        pt.life += dt;
+        if (pt.life >= pt.maxLife) {
+          this.vfxGroup.remove(pt.mesh);
+          this.particles3D.splice(i, 1);
+          continue;
+        }
+        pt.vy -= 14.5 * dt;
+        pt.mesh.position.x += pt.vx * dt;
+        pt.mesh.position.y += pt.vy * dt;
+        pt.mesh.position.z += pt.vz * dt;
+        if (pt.mesh.position.y < 0.12) {
+          pt.mesh.position.y = 0.12;
+          pt.vy = -pt.vy * 0.38;
+          pt.vx *= 0.7;
+          pt.vz *= 0.7;
+        }
+        pt.mesh.rotation.x += dt * 10;
+        pt.mesh.rotation.y += dt * 8;
+        const frac = 1 - pt.life / pt.maxLife;
+        const s = Math.max(0.05, frac * 1.25);
+        pt.mesh.scale.set(s, s, s);
+      }
+
+      // 3D flat shockwave rings (shared geometry; only dispose tiny per-ring mat)
+      for (let i = this.shockwaves3D.length - 1; i >= 0; i--) {
+        const sw = this.shockwaves3D[i];
+        sw.life += dt;
+        if (sw.life >= sw.maxLife) {
+          this.vfxGroup.remove(sw.mesh);
+          if (sw.mesh.material) sw.mesh.material.dispose();
+          this.shockwaves3D.splice(i, 1);
+          continue;
+        }
+        const t = sw.life / sw.maxLife;
+        const ease = 1 - Math.pow(1 - t, 3);
+        const s = 1 + ease * sw.maxRadius * 2.1;
+        sw.mesh.scale.set(s, s, 1);
+        sw.mesh.material.opacity = (1 - t) * 0.85;
+      }
+    }
+
     update(dt = 0.016) {
       // 0. Eased camera flight between presets (time-based, frame-rate independent)
       if (this._camFlight) {
@@ -2949,6 +3399,7 @@
 
       // 1c. Update 3D Landing Dust & Impact Sparks
       this.updateLandingDust(dt);
+      this.update3DVFX(dt);
 
       // 1d. Sync Tactical Deployables (Indestructible Walls & Landmines)
       this.syncDeployables();

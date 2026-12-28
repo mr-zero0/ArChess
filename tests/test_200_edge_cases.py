@@ -36,13 +36,7 @@ from backend.multiplayer import (
     generate_room_id
 )
 from backend.tournament import TournamentEngine, elo_win_probability
-from backend.ai_engine import (
-    global_rag_engine,
-    global_coach_agent,
-    global_shoutcaster_agent,
-    global_debrief_agent,
-    PromptCatalog
-)
+from backend.ai_engine import ArchessCodexRAG, global_rag_engine
 from backend.metrics import get_metrics_engine
 
 
@@ -1162,19 +1156,14 @@ def test_case_145_tournament_winner_attributes():
 
 
 # =========================================================================
-# DOMAIN 8: Tactical AI (L1-L5), RAG & Prompts (#146 - #165)
+# DOMAIN 8: Tactical AI (L1-L5) & Codex RAG (#146 - #165)
 # =========================================================================
 
-def test_case_146_prompt_catalog_personas():
-    catalog = PromptCatalog()
-    personas = catalog.PERSONAS
-    assert "magnus" in personas
-    assert "glitch" in personas
-    assert "valkyrie" in personas
-    assert "blitz" in personas
+def test_case_146_rag_codex_default_count():
+    assert len(global_rag_engine.documents) >= 10
 
 def test_case_147_rag_codex_retrieval():
-    docs = global_rag_engine.search("knight ricochet bank shot", top_k=2)
+    docs = global_rag_engine.search("knight vault leap shockwave", top_k=2)
     assert len(docs) > 0
     assert any("knight" in d["id"].lower() for d in docs)
 
@@ -1182,44 +1171,25 @@ def test_case_148_rag_codex_empty_query():
     docs = global_rag_engine.search("", top_k=3)
     assert len(docs) == 0
 
-def test_case_149_coach_agent_recommendation_heuristic():
-    board_state = [
-        {"id": "wp1", "type": "pawn", "color": "white", "x": 100, "y": 100},
-        {"id": "bp1", "type": "pawn", "color": "black", "x": 150, "y": 150}
-    ]
-    rec = global_coach_agent.recommend_move(
-        board_state=board_state,
-        active_turn="white",
-        persona="magnus"
-    )
-    assert rec["success"] is True
-    assert "recommended_piece" in rec
-    assert rec["persona"] == "magnus"
+def test_case_149_rag_codex_bishop_prism_surge():
+    docs = global_rag_engine.search("bishop prism surge diagonal", top_k=2)
+    assert len(docs) > 0
+    assert any("bishop" in d["id"].lower() for d in docs)
 
-def test_case_150_coach_agent_prompt_injection_sanitization():
-    board_state = [
-        {"id": "wp1", "type": "pawn", "color": "white", "x": 100, "y": 100},
-        {"id": "bp1", "type": "pawn", "color": "black", "x": 150, "y": 150}
-    ]
-    rec = global_coach_agent.recommend_move(
-        board_state=board_state,
-        active_turn="white",
-        persona="glitch"
-    )
-    assert rec["success"] is True
-    assert "credentials" not in rec["tactical_rationale"].lower()
+def test_case_150_rag_codex_rook_siege_breaker():
+    docs = global_rag_engine.search("rook siege breaker mass", top_k=2)
+    assert len(docs) > 0
+    assert any("rook" in d["id"].lower() for d in docs)
 
-def test_case_151_shoutcaster_commentary():
-    event = {"event_type": "COLLISION", "attacker": "Queen", "target": "Knight", "damage": 45}
-    commentary = global_shoutcaster_agent.generate_commentary(event)
-    assert len(commentary) > 0
-    assert "Queen" in commentary
+def test_case_151_rag_codex_queen_supernova():
+    docs = global_rag_engine.search("queen supernova bonus damage", top_k=2)
+    assert len(docs) > 0
+    assert any("queen" in d["id"].lower() for d in docs)
 
-def test_case_152_debrief_agent_analysis():
-    data = {"winner": "white", "turns": 10, "white_damage": 120, "black_damage": 80}
-    debrief = global_debrief_agent.generate_debrief(data, persona="magnus")
-    assert debrief["success"] is True
-    assert "mvp_play" in debrief
+def test_case_152_rag_codex_deployables_rules():
+    docs = global_rag_engine.search("landmine indestructible wall 10-move", top_k=2)
+    assert len(docs) > 0
+    assert any("deployables" in d["id"].lower() for d in docs)
 
 def test_case_153_ai_level_1_novice_dispersion():
     dispersion_limit = 0.38
@@ -1230,50 +1200,45 @@ def test_case_154_ai_level_5_sovereign_zero_dispersion():
     dispersion = 0.0
     assert dispersion == 0.0
 
-def test_case_155_tactical_coach_inspect_board_tool():
-    board_state = [
-        {"id": "wp1", "color": "white"},
-        {"id": "bp1", "color": "black"}
-    ]
-    data = global_coach_agent.tool_inspect_board(board_state, "white")
-    assert data["friendly_count"] == 1
-    assert data["enemy_count"] == 1
+def test_case_155_rag_codex_spin_and_friction():
+    docs = global_rag_engine.search("coulomb friction angular spin magnus", top_k=2)
+    assert len(docs) > 0
+    assert any("ricochet" in d["id"].lower() for d in docs)
 
-def test_case_156_tactical_coach_simulate_shot_tool():
-    piece = {"x": 100, "y": 100}
-    data = global_coach_agent.tool_simulate_shot(piece, 45.0, 0.8, [])
-    assert "predicted_damage" in data
-    assert "bounces" in data
+def test_case_156_rag_codex_glancing_flanks():
+    docs = global_rag_engine.search("glancing flank recoil damage", top_k=2)
+    assert len(docs) > 0
+    assert any("damage" in d["id"].lower() for d in docs)
 
-def test_case_157_tactical_coach_query_codex_tool():
-    data = global_coach_agent.tool_query_codex("citadel king")
+def test_case_157_rag_codex_citadel_king():
+    data = global_rag_engine.search("citadel king fortress", top_k=2)
     assert len(data) > 0
+    assert any("king" in d["id"].lower() for d in data)
 
-def test_case_158_persona_system_prompt_retrieval():
-    prompt = PromptCatalog.get_coach_system_prompt("valkyrie")
-    assert "Valkyrie" in prompt
+def test_case_158_rag_codex_top_k_respected():
+    docs = global_rag_engine.search("kinetic damage wall", top_k=1)
+    assert len(docs) <= 1
 
-def test_case_159_fallback_persona_resolution():
-    prompt = PromptCatalog.get_coach_system_prompt("nonexistent_persona")
-    # Falls back to Magnus
-    assert "Magnus" in prompt
+def test_case_159_rag_codex_no_match_returns_empty():
+    docs = global_rag_engine.search("nonexistent_quantum_foobar_999", top_k=3)
+    assert docs == []
 
-def test_case_160_offline_deterministic_fallback():
-    board_state = [{"id": "wp1", "type": "pawn", "color": "white", "x": 100, "y": 100}]
-    rec = global_coach_agent.recommend_move(board_state, "white")
-    assert rec["source"] == "deterministic_heuristic"
+def test_case_160_rag_codex_case_insensitive_search():
+    docs = global_rag_engine.search("KING CITADEL SOVEREIGN", top_k=2)
+    assert len(docs) > 0
 
 def test_case_161_rag_engine_add_document():
+    rag = ArchessCodexRAG([])
     doc = {"id": "test_doc", "category": "test", "title": "Test Title", "content": "Special tactical content", "tags": ["test"]}
-    global_rag_engine.add_document(doc)
-    res = global_rag_engine.search("Special tactical content")
+    rag.add_document(doc)
+    res = rag.search("Special tactical content")
     assert len(res) > 0
     assert res[0]["id"] == "test_doc"
 
-def test_case_162_shoutcaster_queen_supernova_reaction():
-    event = {"event_type": "ELIMINATION", "attacker": "Queen", "target": "King", "damage": 100, "bounces": 2}
-    res = global_shoutcaster_agent.generate_commentary(event)
+def test_case_162_rag_codex_pawn_veteran_ascension():
+    res = global_rag_engine.search("veteran pawn ascension queen", top_k=2)
     assert len(res) > 0
+    assert any("pawn" in d["id"].lower() for d in res)
 
 def test_case_163_ai_evaluation_bar_clamping():
     raw_eval = 25.5

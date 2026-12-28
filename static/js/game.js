@@ -215,13 +215,16 @@ class ArchessAudio {
     } catch(e) {}
   }
 
-  // Marble-on-Wood Piece Collision Clack
-  playImpact(intensity = 1) {
+  // Marble-on-Wood Piece Collision Clack (mass-scaled acoustic resonance)
+  playImpact(intensity = 1, massScale = 1.0) {
     if (this.muted || !this.ctx) return;
     try {
       const now = this.ctx.currentTime;
-      const vol = Math.min(0.55 * intensity, 0.75);
+      const clampedInt = Math.max(0.18, Math.min(1.8, intensity));
+      const vol = Math.min(0.58 * clampedInt, 0.78);
       const dest = this.audioBus || this.masterGain || this.ctx.destination;
+      // Heavier pieces resonate deeper; lighter pawns clack crisper
+      const massPitch = Math.max(0.68, Math.min(1.32, 1.16 - (massScale - 1.0) * 0.24));
 
       if (this.soundProfile === 'cyber') {
         const carrier = this.ctx.createOscillator();
@@ -230,12 +233,12 @@ class ArchessAudio {
         const gain = this.ctx.createGain();
 
         carrier.type = 'sine';
-        carrier.frequency.setValueAtTime(480, now);
-        carrier.frequency.exponentialRampToValueAtTime(110, now + 0.18);
+        carrier.frequency.setValueAtTime(480 * massPitch, now);
+        carrier.frequency.exponentialRampToValueAtTime(110 * massPitch, now + 0.18);
 
         mod.type = 'sawtooth';
-        mod.frequency.setValueAtTime(120, now);
-        modGain.gain.setValueAtTime(320 * intensity, now);
+        mod.frequency.setValueAtTime(120 * massPitch, now);
+        modGain.gain.setValueAtTime(320 * clampedInt, now);
         modGain.gain.exponentialRampToValueAtTime(1, now + 0.16);
 
         gain.gain.setValueAtTime(vol * 0.8, now);
@@ -254,7 +257,7 @@ class ArchessAudio {
       }
 
       if (this.soundProfile === 'classic') {
-        const pitchFactor = 0.94 + Math.random() * 0.12;
+        const pitchFactor = (0.94 + Math.random() * 0.12) * massPitch;
         const osc = this.ctx.createOscillator();
         const gain = this.ctx.createGain();
         osc.type = 'triangle';
@@ -270,7 +273,7 @@ class ArchessAudio {
       }
 
       // Marble & Walnut: Physical Piezo Transient + Dual-Resonance Ceramic Ring
-      const pitchFactor = 0.93 + Math.random() * 0.14;
+      const pitchFactor = (0.93 + Math.random() * 0.14) * massPitch;
 
       // 1. Transient click (hard contact)
       const bufferSize = Math.floor(this.ctx.sampleRate * 0.04);
@@ -321,20 +324,21 @@ class ArchessAudio {
     } catch(e) {}
   }
 
-  // Cushion / Perimeter Barrier Rebound Thud
-  playBounce() {
+  // Cushion / Perimeter Barrier Rebound Thud (velocity-scaled)
+  playBounce(intensity = 1.0) {
     if (this.muted || !this.ctx) return;
     try {
       const now = this.ctx.currentTime;
+      const scale = Math.max(0.25, Math.min(1.4, intensity));
       const dest = this.audioBus || this.masterGain || this.ctx.destination;
 
       if (this.soundProfile === 'cyber') {
         const osc = this.ctx.createOscillator();
         const gain = this.ctx.createGain();
         osc.type = 'square';
-        osc.frequency.setValueAtTime(320, now);
+        osc.frequency.setValueAtTime(300 + scale * 40, now);
         osc.frequency.exponentialRampToValueAtTime(90, now + 0.09);
-        gain.gain.setValueAtTime(0.18, now);
+        gain.gain.setValueAtTime(0.18 * scale, now);
         gain.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
         osc.connect(gain);
         gain.connect(dest);
@@ -350,7 +354,7 @@ class ArchessAudio {
       osc.type = 'sine';
       osc.frequency.setValueAtTime(135 * pitchFactor, now);
       osc.frequency.exponentialRampToValueAtTime(45 * pitchFactor, now + 0.14);
-      gain.gain.setValueAtTime(0.32, now);
+      gain.gain.setValueAtTime(0.32 * scale, now);
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
 
       // Lowpass noise cushion puff
@@ -364,9 +368,9 @@ class ArchessAudio {
       noise.buffer = buffer;
       const filter = this.ctx.createBiquadFilter();
       filter.type = 'lowpass';
-      filter.frequency.setValueAtTime(260, now);
+      filter.frequency.setValueAtTime(240 + scale * 90, now);
       const noiseGain = this.ctx.createGain();
-      noiseGain.gain.setValueAtTime(0.18, now);
+      noiseGain.gain.setValueAtTime(0.18 * scale, now);
       noiseGain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
 
       noise.connect(filter);
@@ -378,6 +382,33 @@ class ArchessAudio {
       gain.connect(dest);
       osc.start(now);
       osc.stop(now + 0.16);
+    } catch(e) {}
+  }
+
+  // Rising harmonic chime for trickshots, bank shots, and multi-hit caroms
+  playComboChime(level = 1) {
+    if (this.muted || !this.ctx) return;
+    try {
+      const now = this.ctx.currentTime;
+      const dest = this.audioBus || this.masterGain || this.ctx.destination;
+      const scale = [523.25, 587.33, 659.25, 783.99, 880.00, 1046.50];
+      const baseFreq = scale[Math.min(scale.length - 1, Math.max(0, level - 1))];
+      const osc = this.ctx.createOscillator();
+      const osc2 = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'triangle';
+      osc2.type = 'sine';
+      osc.frequency.setValueAtTime(baseFreq, now);
+      osc2.frequency.setValueAtTime(baseFreq * 1.5, now);
+      gain.gain.setValueAtTime(0.16, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.34);
+      osc.connect(gain);
+      osc2.connect(gain);
+      gain.connect(dest);
+      osc.start(now);
+      osc2.start(now);
+      osc.stop(now + 0.36);
+      osc2.stop(now + 0.36);
     } catch(e) {}
   }
 
@@ -709,10 +740,22 @@ class ArchessArena {
       }
     }
 
-    // Cinematic Slow-Motion Time Dilation
+    // Cinematic Slow-Motion Time Dilation & Hit-Stop Freeze Frames
     this.timeScale = 1.0;
     this.targetTimeScale = 1.0;
     this.sloMoTimer = 0;
+    this.hitStopTimer = 0;
+
+    // Entertaining Trickshot & Combo Tracker
+    this.turnCombo = { hits: 0, wallBounces: 0, eliminations: 0, maxSpeed: 0, awardedTags: new Set() };
+    this.firstBloodAwarded = false;
+    this.cushionFlash2D = { north: 0, south: 0, west: 0, east: 0 };
+    this.cometTrails = [];
+    this._calloutTimeout = null;
+    this._lastTelemetrySig = '';
+    this._turnTimerRing = null;
+    this._lastTimerDash = -1;
+    this._lastTimerClass = '';
 
     this.initCanvasSize();
     this.init32Pieces();
@@ -753,6 +796,222 @@ class ArchessArena {
     if (this.engine3d && typeof this.engine3d.onSloMo === 'function') {
       this.engine3d.onSloMo(true);
     }
+  }
+
+  /**
+   * Brief impact hit-stop freeze frame (30-75ms) giving heavy collisions unmistakable punch.
+   */
+  triggerHitStop(duration = 0.048, flashColor = null) {
+    this.hitStopTimer = Math.max(this.hitStopTimer || 0, Math.min(0.085, duration));
+    const stage = document.getElementById('arenaCanvasStage');
+    if (stage && flashColor !== false) {
+      stage.classList.remove('impact-flash');
+      void stage.offsetWidth;
+      stage.classList.add('impact-flash');
+      clearTimeout(this._impactFlashTimer);
+      this._impactFlashTimer = setTimeout(() => stage.classList.remove('impact-flash'), 220);
+    }
+  }
+
+  /**
+   * Displays a crisp, non-numeric style/combo callout pill over the board stage.
+   */
+  emitStyleCallout(label, accent = 'gold', tagKey = null) {
+    if (!label) return;
+    if (tagKey && this.turnCombo && this.turnCombo.awardedTags.has(tagKey)) return;
+    if (tagKey && this.turnCombo) this.turnCombo.awardedTags.add(tagKey);
+
+    const banner = document.getElementById('kineticCalloutBanner');
+    if (!banner) return;
+    const textEl = document.getElementById('kineticCalloutText') || banner;
+    textEl.textContent = label;
+    banner.setAttribute('data-accent', accent);
+    banner.classList.remove('show');
+    void banner.offsetWidth;
+    banner.classList.add('show');
+    clearTimeout(this._calloutTimeout);
+    this._calloutTimeout = setTimeout(() => {
+      banner.classList.remove('show');
+    }, 1450);
+  }
+
+  /**
+   * Computes realistic first-impact billiard prediction: wall bank-shot rebound OR ghost-ball piece deflection.
+   */
+  computeShotPrediction(piece, dirX, dirY, powerRatio = 0.5) {
+    if (!piece || !isFinite(dirX) || !isFinite(dirY)) return null;
+    const len = Math.hypot(dirX, dirY);
+    if (len < 0.001) return null;
+    const dx = dirX / len;
+    const dy = dirY / len;
+    const layout = this.getBoardLayout();
+    const minX = layout.gridOriginX;
+    const maxX = layout.gridOriginX + layout.gridSize;
+    const minY = layout.gridOriginY;
+    const maxY = layout.gridOriginY + layout.gridSize;
+    const r = piece.radius || 22;
+
+    let bestT = Infinity;
+    let bestHit = null;
+
+    // 1. Check outer cushion wall intersections (accounting for piece radius)
+    const walls = [
+      dx < -1e-4 ? { t: (minX + r - piece.x) / dx, nx: 1, ny: 0, side: 'west' } : null,
+      dx > 1e-4  ? { t: (maxX - r - piece.x) / dx, nx: -1, ny: 0, side: 'east' } : null,
+      dy < -1e-4 ? { t: (minY + r - piece.y) / dy, nx: 0, ny: 1, side: 'north' } : null,
+      dy > 1e-4  ? { t: (maxY - r - piece.y) / dy, nx: 0, ny: -1, side: 'south' } : null
+    ];
+    for (const w of walls) {
+      if (w && w.t > 2 && w.t < bestT) {
+        bestT = w.t;
+        const hx = piece.x + dx * w.t;
+        const hy = piece.y + dy * w.t;
+        const dot = dx * w.nx + dy * w.ny;
+        const rx = dx - 2 * dot * w.nx;
+        const ry = dy - 2 * dot * w.ny;
+        const rebLen = (90 + powerRatio * 150) * (piece.type === 'bishop' ? 1.15 : 0.85);
+        bestHit = {
+          kind: 'wall',
+          side: w.side,
+          t: w.t,
+          hitX: hx,
+          hitY: hy,
+          reboundEndX: Math.max(minX + r, Math.min(maxX - r, hx + rx * rebLen)),
+          reboundEndY: Math.max(minY + r, Math.min(maxY - r, hy + ry * rebLen)),
+          tag: piece.type === 'bishop' ? 'PRISM BANK' : 'BANK'
+        };
+      }
+    }
+
+    // 1b. Check enemy deployable indestructible wall intersections (skipped by leaping Knights)
+    if (piece.type !== 'knight' && this.deployables && this.deployables.length > 0) {
+      for (const w of this.deployables) {
+        if (!w.active || w.type !== 'wall' || w.team === piece.team) continue;
+        const half = (w.half || Math.round(layout.sqSize * 0.47)) + r;
+        const minWX = w.x - half;
+        const maxWX = w.x + half;
+        const minWY = w.y - half;
+        const maxWY = w.y + half;
+        const tx1 = Math.abs(dx) > 1e-5 ? (minWX - piece.x) / dx : -Infinity;
+        const tx2 = Math.abs(dx) > 1e-5 ? (maxWX - piece.x) / dx : Infinity;
+        const ty1 = Math.abs(dy) > 1e-5 ? (minWY - piece.y) / dy : -Infinity;
+        const ty2 = Math.abs(dy) > 1e-5 ? (maxWY - piece.y) / dy : Infinity;
+        const tNearX = Math.min(tx1, tx2);
+        const tFarX = Math.max(tx1, tx2);
+        const tNearY = Math.min(ty1, ty2);
+        const tFarY = Math.max(ty1, ty2);
+        const tEnter = Math.max(tNearX, tNearY);
+        const tExit = Math.min(tFarX, tFarY);
+        if (tEnter > 2 && tEnter < bestT && tEnter <= tExit) {
+          const nx = tNearX > tNearY ? (dx > 0 ? -1 : 1) : 0;
+          const ny = tNearX > tNearY ? 0 : (dy > 0 ? -1 : 1);
+          const hx = piece.x + dx * tEnter;
+          const hy = piece.y + dy * tEnter;
+          const dot = dx * nx + dy * ny;
+          const rx = dx - 2 * dot * nx;
+          const ry = dy - 2 * dot * ny;
+          const rebLen = 80 + powerRatio * 120;
+          bestT = tEnter;
+          bestHit = {
+            kind: 'wall',
+            side: 'deployable',
+            t: tEnter,
+            hitX: hx,
+            hitY: hy,
+            reboundEndX: Math.max(minX + r, Math.min(maxX - r, hx + rx * rebLen)),
+            reboundEndY: Math.max(minY + r, Math.min(maxY - r, hy + ry * rebLen)),
+            tag: 'WALL BANK'
+          };
+        }
+      }
+    }
+
+    // 2. Check circle-circle sweep against all live pieces (unless Knight leaps over the first piece!)
+    const isKnight = piece.type === 'knight';
+    let skippedOneForKnight = false;
+    const candidates = (this.pieces || [])
+      .filter(p => !p.dead && p !== piece)
+      .map(target => {
+        const ocX = piece.x - target.x;
+        const ocY = piece.y - target.y;
+        const sumR = r + (target.radius || 22);
+        const b = ocX * dx + ocY * dy;
+        const c = ocX * ocX + ocY * ocY - sumR * sumR;
+        const disc = b * b - c;
+        if (disc < 0) return null;
+        const t = -b - Math.sqrt(disc);
+        if (t <= 2) return null;
+        return { target, t };
+      })
+      .filter(Boolean)
+      .sort((a, b) => a.t - b.t);
+
+    for (const cand of candidates) {
+      if (cand.t >= bestT) break;
+      if (isKnight && !skippedOneForKnight) {
+        skippedOneForKnight = true;
+        continue;
+      }
+      const { target, t } = cand;
+      const hx = piece.x + dx * t;
+      const hy = piece.y + dy * t;
+      const nx = (target.x - hx);
+      const ny = (target.y - hy);
+      const nLen = Math.hypot(nx, ny) || 1;
+      const deflectX = nx / nLen;
+      const deflectY = ny / nLen;
+      const isEnemy = target.team !== piece.team;
+      const isSiege = isEnemy && piece.type === 'rook' && target.mass < piece.mass;
+      const isSupernova = isEnemy && piece.type === 'queen' && powerRatio > 0.72;
+      bestT = t;
+      bestHit = {
+        kind: 'piece',
+        target,
+        t,
+        hitX: hx,
+        hitY: hy,
+        deflectX,
+        deflectY,
+        isEnemy,
+        tag: isKnight && skippedOneForKnight ? 'VAULT'
+           : isSiege ? 'SIEGE'
+           : isSupernova ? 'NOVA'
+           : isEnemy ? 'DIRECT'
+           : 'BUMP'
+      };
+      break;
+    }
+
+    return bestHit;
+  }
+
+  /**
+   * Updates the compact diegetic Shot Telemetry Pill while aiming (hidden when idle).
+   */
+  updateShotTelemetryUI(active, powerRatio = 0, pred = null) {
+    const pill = document.getElementById('shotTelemetryPill');
+    if (!pill) return;
+    if (!active) {
+      if (this._lastTelemetrySig !== 'off') {
+        pill.classList.remove('active');
+        this._lastTelemetrySig = 'off';
+      }
+      return;
+    }
+    const pct = Math.round(Math.max(0, Math.min(1, powerRatio)) * 100);
+    const tag = (pred && pred.tag) ? pred.tag : (powerRatio > 0.85 ? 'MAX' : 'READY');
+    const isHot = powerRatio > 0.85 || (pred && (pred.tag === 'SIEGE' || pred.tag === 'NOVA'));
+    const sig = `${pct}|${tag}|${isHot ? 1 : 0}`;
+    if (sig === this._lastTelemetrySig) return;
+    this._lastTelemetrySig = sig;
+    const pwrEl = document.getElementById('shotTelemetryPower');
+    const tagEl = document.getElementById('shotTelemetryTag');
+    const barEl = document.getElementById('shotTelemetryBarFill');
+    if (pwrEl) pwrEl.textContent = `${pct}%`;
+    if (tagEl) tagEl.textContent = tag;
+    if (barEl) barEl.style.width = `${pct}%`;
+    pill.setAttribute('data-hot', isHot ? 'true' : 'false');
+    pill.classList.add('active');
   }
 
   initCanvasSize(passedOldLayout = null) {
@@ -1061,6 +1320,8 @@ class ArchessArena {
         originY: y,
         vx: 0,
         vy: 0,
+        omega: 0,
+        spinAngle: 0,
         radius: arch.radius,
         mass: arch.mass,
         bounce: arch.bounce,
@@ -2556,9 +2817,6 @@ class ArchessArena {
 
     setTimeout(() => {
       modal.classList.add('active');
-      if (typeof window.triggerAiMatchDebrief === 'function') {
-        window.triggerAiMatchDebrief(payload);
-      }
     }, 1200);
   }
 
@@ -2572,6 +2830,12 @@ class ArchessArena {
     this.particles = [];
     this.damageNumbers = [];
     this.shockwaves = [];
+    this.cometTrails = [];
+    this.turnCombo = { hits: 0, wallBounces: 0, eliminations: 0, maxSpeed: 0, awardedTags: new Set() };
+    this.firstBloodAwarded = false;
+    this.hitStopTimer = 0;
+    this.cushionFlash2D = { north: 0, south: 0, west: 0, east: 0 };
+    this.updateShotTelemetryUI(false);
     this.matchEvents = [];
     this.currentTurn = 'white';
     this.selectedPiece = null;
@@ -3142,7 +3406,16 @@ class ArchessArena {
 
     piece.vx = Math.cos(angle) * impulse;
     piece.vy = Math.sin(angle) * impulse;
+    // Slight physical torque imparted on high-impulse slingshot release
+    piece.omega = (Math.random() - 0.5) * 0.14 * powerRatio;
     piece.hitBackCushionDuringTurn = false;
+    this.turnCombo = { hits: 0, wallBounces: 0, eliminations: 0, maxSpeed: impulse, awardedTags: new Set() };
+    this.updateShotTelemetryUI(false);
+    if (this.engine3d && typeof this.engine3d.onPieceLaunch === 'function') {
+      this.engine3d.onPieceLaunch(piece, powerRatio);
+    } else if (this.engine3d && typeof this.engine3d.onPieceImpact === 'function') {
+      this.engine3d.onPieceImpact(piece.x, piece.y, 0.45 + powerRatio * 0.45, false, piece.team === 'white' ? 0xffd700 : 0xff4757);
+    }
 
     // Knight Vaulting Leap Initialization: phases over the first obstacle piece
     if (piece.type === 'knight') {
@@ -3337,7 +3610,7 @@ class ArchessArena {
   }
 
   /* -------------------------------------------------------------
-     Physics Update & Collision Solver
+     Physics Update & Collision Solver (Sub-stepped Rigid Body + Spin)
   ------------------------------------------------------------- */
   updatePhysics(dt) {
     const layout = this.getBoardLayout();
@@ -3347,6 +3620,27 @@ class ArchessArena {
     const maxY = layout.gridOriginY + layout.gridSize;
     let anyInMotion = false;
 
+    // Anti-tunneling adaptive sub-stepping for ultra-fast launches
+    let peakSpeed = 0;
+    for (let i = 0; i < this.pieces.length; i++) {
+      const q = this.pieces[i];
+      if (q.dead || q.immovable) continue;
+      const s = Math.hypot(q.vx, q.vy);
+      if (s > peakSpeed) peakSpeed = s;
+    }
+    const subSteps = peakSpeed > 9.5 ? 3 : (peakSpeed > 5.0 ? 2 : 1);
+    const subScale = 1 / subSteps;
+
+    // Decay 2D cushion glow pulses once per physics tick
+    if (this.cushionFlash2D) {
+      ['north', 'south', 'west', 'east'].forEach(side => {
+        if (this.cushionFlash2D[side] > 0) {
+          this.cushionFlash2D[side] = Math.max(0, this.cushionFlash2D[side] - dt * 3.8);
+        }
+      });
+    }
+
+    for (let _step = 0; _step < subSteps; _step++) {
     // Movement & Wall bouncing
     this.pieces.forEach((p) => {
       if (p.dead) return;
@@ -3354,6 +3648,7 @@ class ArchessArena {
       if (p.immovable) {
         p.vx = 0;
         p.vy = 0;
+        p.omega = 0;
         p.x = p.originX;
         p.y = p.originY;
       } else {
@@ -3361,12 +3656,47 @@ class ArchessArena {
         if (speed > 0.15) {
           anyInMotion = true;
           p.hasMoved = true;
-          p.x += p.vx;
-          p.y += p.vy;
+
+          // Energy-conserving Magnus curve from angular spin (curves trajectory without adding phantom speed!)
+          const omega = p.omega || 0;
+          if (Math.abs(omega) > 0.01 && speed > 1.2) {
+            const magnus = omega * 0.012 * subScale;
+            const perpX = -p.vy / speed;
+            const perpY = p.vx / speed;
+            const nvx = p.vx + perpX * magnus;
+            const nvy = p.vy + perpY * magnus;
+            const nSpd = Math.hypot(nvx, nvy) || 1;
+            p.vx = (nvx / nSpd) * speed;
+            p.vy = (nvy / nSpd) * speed;
+          }
+
+          p.x += p.vx * subScale;
+          p.y += p.vy * subScale;
+          p.spinAngle = (p.spinAngle || 0) + omega * subScale;
+          p.omega = omega * Math.pow(0.965, subScale);
+          if (this.turnCombo && speed > this.turnCombo.maxSpeed) {
+            this.turnCombo.maxSpeed = speed;
+          }
+
+          // Store smooth comet trail points for fast-moving pieces
+          if (_step === 0 && speed > 2.8) {
+            if (!this.cometTrails) this.cometTrails = [];
+            this.cometTrails.push({
+              x: p.x,
+              y: p.y,
+              vx: p.vx,
+              vy: p.vy,
+              r: Math.max(3, (p.radius || 18) * 0.55),
+              color: p.team === 'white' ? '#ffd700' : '#ff4757',
+              alpha: Math.min(0.45, speed * 0.032),
+              life: 0.22
+            });
+            if (this.cometTrails.length > 56) this.cometTrails.shift();
+          }
 
           // Knight Vaulting Leap Distance Decay
           if (p.isLeaping) {
-            p.leapDistTraveled = (p.leapDistTraveled || 0) + speed;
+            p.leapDistTraveled = (p.leapDistTraveled || 0) + speed * subScale;
             if (p.leapDistTraveled >= (p.leapMaxDist || 140)) {
               p.isLeaping = false;
               this.spawnShockwave(p.x, p.y, p.team === 'white' ? '#818cf8' : '#c084fc', 32, 2);
@@ -3394,11 +3724,12 @@ class ArchessArena {
             }
           }
 
-          p.vx *= currentFriction;
-          p.vy *= currentFriction;
+          const stepFriction = Math.pow(currentFriction, subScale);
+          p.vx *= stepFriction;
+          p.vy *= stepFriction;
 
           // Particle trail (v3.3.0 theme-aware)
-          if (speed > 3 && Math.random() < 0.45) {
+          if (_step === 0 && speed > 3 && Math.random() < 0.45) {
             const theme = this.particleTheme || 'sovereign_sparks';
             const palette = this.getParticleThemePalette();
             const shape = theme === 'cosmic_nebula' ? 'nebula'
@@ -3420,32 +3751,41 @@ class ArchessArena {
             });
           }
 
-          // Arena Wall Collisions (with Bishop Prism Surge)
+          // Arena Wall Collisions (with Bishop Prism Surge & Billiard Rail Spin/English)
           const isBishop = p.type === 'bishop';
           const bounceCoeff = isBishop ? Math.min(1.15, p.bounce * 1.15) : p.bounce;
+          const handleRailBounce = (side, tangVel) => {
+            if (this.turnCombo) this.turnCombo.wallBounces++;
+            if (this.cushionFlash2D) this.cushionFlash2D[side] = Math.min(1.0, 0.45 + speed * 0.06);
+            p.omega = (p.omega || 0) * 0.65 + (tangVel / Math.max(12, p.radius || 18)) * 0.22;
+            const bounceInt = Math.min(1.4, speed / 5.5);
+            if (this.engine3d && typeof this.engine3d.onWallBounce === 'function') {
+              this.engine3d.onWallBounce(side, p.x, p.y, bounceInt);
+            }
+            if (isBishop) {
+              // Strictly cap boosted Bishop reflection speed within physical arena maximum
+              const bSpd = Math.hypot(p.vx, p.vy);
+              if (bSpd > PHYSICS_CONFIG.MAX_SPEED) {
+                p.vx = (p.vx / bSpd) * PHYSICS_CONFIG.MAX_SPEED;
+                p.vy = (p.vy / bSpd) * PHYSICS_CONFIG.MAX_SPEED;
+              }
+              this.spawnImpactParticles(p.x, p.y, 10, false, ['#38bdf8', '#c084fc', '#ffffff']);
+              this.logTelemetry('PRISM_SURGE', 'Bishop gained +15% Prism Surge on wall reflection!');
+            }
+            this.audio.playBounce(bounceInt);
+            if (speed > 4.2) {
+              this.addCommentary(`Kinetic rebound! ${p.team.toUpperCase()} ${p.type.toUpperCase()} ricochets off ${side} cushion!`, 'rebound', '⚡');
+            }
+          };
 
           if (p.x - p.radius < minX) {
             p.x = minX + p.radius;
             p.vx = -p.vx * bounceCoeff;
-            if (isBishop) {
-              this.spawnImpactParticles(p.x, p.y, 8, false);
-              this.logTelemetry('PRISM_SURGE', 'Bishop gained +15% Prism Surge on wall reflection!');
-            }
-            this.audio.playBounce();
-            if (speed > 4.2) {
-              this.addCommentary(`Kinetic rebound! ${p.team.toUpperCase()} ${p.type.toUpperCase()} ricochets off western cushion!`, 'rebound', '⚡');
-            }
+            handleRailBounce('west', p.vy);
           } else if (p.x + p.radius > maxX) {
             p.x = maxX - p.radius;
             p.vx = -p.vx * bounceCoeff;
-            if (isBishop) {
-              this.spawnImpactParticles(p.x, p.y, 8, false);
-              this.logTelemetry('PRISM_SURGE', 'Bishop gained +15% Prism Surge on wall reflection!');
-            }
-            this.audio.playBounce();
-            if (speed > 4.2) {
-              this.addCommentary(`Kinetic rebound! ${p.team.toUpperCase()} ${p.type.toUpperCase()} ricochets off eastern cushion!`, 'rebound', '⚡');
-            }
+            handleRailBounce('east', -p.vy);
           }
 
           if (p.y - p.radius < minY) {
@@ -3460,14 +3800,7 @@ class ArchessArena {
                 p.hitBackCushionDuringTurn = true;
               }
             }
-            if (isBishop) {
-              this.spawnImpactParticles(p.x, p.y, 8, false);
-              this.logTelemetry('PRISM_SURGE', 'Bishop gained +15% Prism Surge on wall reflection!');
-            }
-            this.audio.playBounce();
-            if (speed > 4.2) {
-              this.addCommentary(`Kinetic rebound! ${p.team.toUpperCase()} ${p.type.toUpperCase()} ricochets off northern cushion!`, 'rebound', '⚡');
-            }
+            handleRailBounce('north', -p.vx);
           } else if (p.y + p.radius > maxY) {
             p.y = maxY - p.radius;
             p.vy = -p.vy * bounceCoeff;
@@ -3480,24 +3813,21 @@ class ArchessArena {
                 p.hitBackCushionDuringTurn = true;
               }
             }
-            if (isBishop) {
-              this.spawnImpactParticles(p.x, p.y, 8, false);
-              this.logTelemetry('PRISM_SURGE', 'Bishop gained +15% Prism Surge on wall reflection!');
-            }
-            this.audio.playBounce();
-            if (speed > 4.2) {
-              this.addCommentary(`Kinetic rebound! ${p.team.toUpperCase()} ${p.type.toUpperCase()} ricochets off southern cushion!`, 'rebound', '⚡');
-            }
+            handleRailBounce('south', p.vx);
           }
         } else {
           p.vx = 0;
           p.vy = 0;
+          p.omega = (p.omega || 0) * Math.pow(0.86, subScale);
+          if (Math.abs(p.omega) < 0.005) p.omega = 0;
           p.inMotion = false;
         }
       }
 
-      if (p.hitFlash > 0) p.hitFlash -= dt * 3;
-      if (p.wallHitFlash > 0) p.wallHitFlash -= dt * 3;
+      if (_step === 0) {
+        if (p.hitFlash > 0) p.hitFlash -= dt * 3;
+        if (p.wallHitFlash > 0) p.wallHitFlash -= dt * 3;
+      }
     });
 
     // King Fortress Square Wall Collisions (Fits exact chessboard square, absorbs damage, and inflicts recoil on attacker)
@@ -3758,7 +4088,7 @@ class ArchessArena {
           const nx = dx / dist;
           const ny = dy / dist;
 
-          // Separation (respecting immovable Citadel King anchors)
+          // Mass-weighted positional separation (respecting immovable Citadel King anchors)
           if (p1.immovable) {
             p2.x += nx * overlap;
             p2.y += ny * overlap;
@@ -3766,20 +4096,33 @@ class ArchessArena {
             p1.x -= nx * overlap;
             p1.y -= ny * overlap;
           } else {
-            p1.x -= nx * overlap * 0.5;
-            p1.y -= ny * overlap * 0.5;
-            p2.x += nx * overlap * 0.5;
-            p2.y += ny * overlap * 0.5;
+            const invM1 = 1 / Math.max(0.2, p1.mass);
+            const invM2 = 1 / Math.max(0.2, p2.mass);
+            const invSum = invM1 + invM2;
+            p1.x -= nx * overlap * (invM1 / invSum);
+            p1.y -= ny * overlap * (invM1 / invSum);
+            p2.x += nx * overlap * (invM2 / invSum);
+            p2.y += ny * overlap * (invM2 / invSum);
           }
 
-          // Impulse transfer
-          const rvx = p2.vx - p1.vx;
-          const rvy = p2.vy - p1.vy;
+          // Capture PRE-IMPACT velocities for physically accurate striker/defender attribution
+          const preVx1 = p1.vx;
+          const preVy1 = p1.vy;
+          const preVx2 = p2.vx;
+          const preVy2 = p2.vy;
+          const preSpeed1 = Math.hypot(preVx1, preVy1);
+          const preSpeed2 = Math.hypot(preVx2, preVy2);
+
+          // Impulse transfer (normal + Coulomb tangential friction spin)
+          const rvx = preVx2 - preVx1;
+          const rvy = preVy2 - preVy1;
           const velAlongNormal = rvx * nx + rvy * ny;
 
           if (velAlongNormal < 0) {
             const restitution = Math.min(p1.bounce, p2.bounce);
-            const impulseScalar = -(1 + restitution) * velAlongNormal / (1 / p1.mass + 1 / p2.mass);
+            const invM1 = p1.immovable ? 0 : (1 / Math.max(0.2, p1.mass));
+            const invM2 = p2.immovable ? 0 : (1 / Math.max(0.2, p2.mass));
+            const impulseScalar = -(1 + restitution) * velAlongNormal / (invM1 + invM2 || 1);
 
             if (p1.immovable) {
               p1.vx = 0;
@@ -3796,6 +4139,23 @@ class ArchessArena {
               p1.vy -= (impulseScalar / p1.mass) * ny;
               p2.vx += (impulseScalar / p2.mass) * nx;
               p2.vy += (impulseScalar / p2.mass) * ny;
+            }
+
+            // Coulomb tangential friction transfers realistic angular spin on glancing blows
+            const tx = -ny;
+            const ty = nx;
+            const velAlongTangent = rvx * tx + rvy * ty;
+            const mu = 0.28;
+            const jt = Math.max(-mu * Math.abs(impulseScalar), Math.min(mu * Math.abs(impulseScalar), -velAlongTangent / (invM1 + invM2 || 1)));
+            if (!p1.immovable) {
+              p1.vx -= jt * invM1 * tx * 0.35;
+              p1.vy -= jt * invM1 * ty * 0.35;
+              p1.omega = (p1.omega || 0) + (jt / Math.max(12, p1.radius || 18)) * 0.9;
+            }
+            if (!p2.immovable) {
+              p2.vx += jt * invM2 * tx * 0.35;
+              p2.vy += jt * invM2 * ty * 0.35;
+              p2.omega = (p2.omega || 0) - (jt / Math.max(12, p2.radius || 18)) * 0.9;
             }
 
             const relativeSpeed = Math.hypot(rvx, rvy);
@@ -3817,20 +4177,22 @@ class ArchessArena {
                   p2.vy *= 0.15;
                 }
 
-                // Determine primary striker vs defender based on incoming velocity
-                const speed1 = Math.hypot(p1.vx, p1.vy);
-                const speed2 = Math.hypot(p2.vx, p2.vy);
-
+                // Physically accurate striker vs defender using PRE-IMPACT velocity!
                 let striker = p1;
                 let defender = p2;
-                if (speed2 > speed1) {
+                let strikerPreVx = preVx1;
+                let strikerPreVy = preVy1;
+                let strikerPreSpd = preSpeed1;
+                if (preSpeed2 > preSpeed1) {
                   striker = p2;
                   defender = p1;
+                  strikerPreVx = preVx2;
+                  strikerPreVy = preVy2;
+                  strikerPreSpd = preSpeed2;
                 }
 
-                // Directness of collision along impact normal
-                const strikerSpd = Math.hypot(striker.vx, striker.vy) || 1;
-                const directness = Math.min(1.0, Math.abs(striker.vx * nx + striker.vy * ny) / strikerSpd);
+                // Directness of collision along impact normal (using pre-impact velocity!)
+                const directness = Math.min(1.0, Math.abs(strikerPreVx * nx + strikerPreVy * ny) / (strikerPreSpd || 1));
                 // Glancing strikes (>40 deg off center) reduce attacker recoil self-damage up to 70%
                 const recoilFactor = 0.25 + 0.75 * Math.pow(directness, 2);
 
@@ -3931,16 +4293,43 @@ class ArchessArena {
                 this.addDamageNumber(defender.x, defender.y, primaryDamage, isCritical);
                 this.addDamageNumber(striker.x, striker.y, recoilDamage, false, '#f87171', `RECOIL -${recoilDamage}`);
 
-                this.screenShake = isCritical ? 7 : 3;
+                this.screenShake = isCritical ? 9 : Math.max(this.screenShake, 3.5);
+                if (this.turnCombo) {
+                  this.turnCombo.hits++;
+                  if (this.turnCombo.wallBounces >= 2) {
+                    this.emitStyleCallout('RICOCHET MASTER!', 'cyan', 'ricochet');
+                    if (this.audio && this.audio.playComboChime) this.audio.playComboChime(4);
+                  } else if (this.turnCombo.wallBounces === 1) {
+                    this.emitStyleCallout('BANK SHOT!', 'cyan', 'bank');
+                    if (this.audio && this.audio.playComboChime) this.audio.playComboChime(2);
+                  } else if (this.turnCombo.hits === 2) {
+                    this.emitStyleCallout('DOUBLE CAROM!', 'gold', 'carom2');
+                    if (this.audio && this.audio.playComboChime) this.audio.playComboChime(3);
+                  } else if (this.turnCombo.hits >= 3) {
+                    this.emitStyleCallout('CHAIN REACTION!', 'crimson', 'carom3');
+                    if (this.audio && this.audio.playComboChime) this.audio.playComboChime(5);
+                  } else if (damageMulti > 1.5 && relativeSpeed > 4.2) {
+                    this.emitStyleCallout('SIEGE CRUSH!', 'gold', 'siege');
+                  } else if (directness < 0.58 && relativeSpeed > 4.0) {
+                    this.emitStyleCallout('SURGICAL FLANK!', 'cyan', 'flank');
+                  }
+                }
                 if (isCritical) {
+                  this.triggerHitStop(0.052, true);
                   this.triggerSloMo(0.48, 0.26);
                   if (this.engine3d && typeof this.engine3d.triggerZoomPunch === 'function') {
                     this.engine3d.triggerZoomPunch(1.1);
                   }
+                } else if (relativeSpeed > 4.0) {
+                  this.triggerHitStop(0.026, false);
+                }
+                const impactColorHex = isCritical ? 0xff4757 : (striker.team === 'white' ? 0xffd700 : 0xff4757);
+                if (this.engine3d && typeof this.engine3d.onPieceImpact === 'function') {
+                  this.engine3d.onPieceImpact(impactX, impactY, Math.min(1.6, relativeSpeed / 4.2), isCritical, impactColorHex);
                 }
                 this.spawnShockwave(impactX, impactY, isCritical ? '#ffd700' : (striker.team === 'white' ? '#ffd700' : '#ff4757'), isCritical ? 65 : 42, isCritical ? 4 : 2.5);
                 this.totalImpacts++;
-                this.audio.playImpact(relativeSpeed / 6);
+                this.audio.playImpact(relativeSpeed / 6, Math.max(striker.mass, defender.mass));
 
                 this.logTelemetry('COLLISION', `${striker.team}_${striker.type} struck ${defender.team}_${defender.type} | Dmg: -${primaryDamage} HP | Recoil: -${recoilDamage} HP | RelSpeed: ${relativeSpeed.toFixed(1)}`);
                 if (isCritical) {
@@ -3957,10 +4346,23 @@ class ArchessArena {
                     p.vx = 0;
                     p.vy = 0;
                     p.inMotion = false;
+                    this.triggerHitStop(0.068, true);
                     this.triggerSloMo(0.60, 0.22);
                     if (this.engine3d && typeof this.engine3d.triggerZoomPunch === 'function') {
                       this.engine3d.triggerZoomPunch(1.0);
                     }
+                    if (!this.firstBloodAwarded) {
+                      this.firstBloodAwarded = true;
+                      this.emitStyleCallout('FIRST BLOOD!', 'crimson', 'first_blood');
+                    } else if (this.turnCombo) {
+                      this.turnCombo.eliminations++;
+                      if (this.turnCombo.eliminations === 2) {
+                        this.emitStyleCallout('DOUBLE ELIMINATION!', 'crimson', 'dbl_elim');
+                      } else if (this.turnCombo.eliminations >= 3) {
+                        this.emitStyleCallout('UNSTOPPABLE!', 'crimson', 'unstoppable');
+                      }
+                    }
+                    if (this.audio && this.audio.playComboChime) this.audio.playComboChime(6);
                     if (p === defender) {
                       const sKey = striker.id || `${striker.team}_${striker.type}`;
                       this.pieceKills[sKey] = (this.pieceKills[sKey] || 0) + 1;
@@ -4013,6 +4415,8 @@ class ArchessArena {
         }
       }
     }
+
+    } // end anti-tunneling subSteps loop
 
     // Settlement & Turn Transition
     if (this.simulationSettling && !anyInMotion) {
@@ -4499,10 +4903,39 @@ class ArchessArena {
         }
       }
 
-      // Board perimeter accent line
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.12)';
-      ctx.lineWidth = 1;
+      // Board perimeter accent line + subtle overhead studio diagonal sheen
+      const sheenGrad = ctx.createLinearGradient(gridOriginX, gridOriginY, gridOriginX + gridSize, gridOriginY + gridSize);
+      sheenGrad.addColorStop(0, 'rgba(255, 250, 235, 0.08)');
+      sheenGrad.addColorStop(0.42, 'rgba(255, 250, 235, 0.01)');
+      sheenGrad.addColorStop(1, 'rgba(0, 0, 0, 0.14)');
+      ctx.fillStyle = sheenGrad;
+      ctx.fillRect(gridOriginX, gridOriginY, gridSize, gridSize);
+
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
+      ctx.lineWidth = 1.2;
       ctx.strokeRect(gridOriginX, gridOriginY, gridSize, gridSize);
+
+      // Cushion impact flash bars (north, south, west, east)
+      if (this.cushionFlash2D) {
+        const drawCushionGlow = (side, x1, y1, x2, y2) => {
+          const val = this.cushionFlash2D[side] || 0;
+          if (val <= 0.02) return;
+          ctx.save();
+          ctx.strokeStyle = `rgba(0, 225, 217, ${Math.min(0.9, val)})`;
+          ctx.lineWidth = 3 + val * 3.5;
+          ctx.shadowColor = '#00e1d9';
+          ctx.shadowBlur = 12 * val;
+          ctx.beginPath();
+          ctx.moveTo(x1, y1);
+          ctx.lineTo(x2, y2);
+          ctx.stroke();
+          ctx.restore();
+        };
+        drawCushionGlow('north', gridOriginX, gridOriginY, gridOriginX + gridSize, gridOriginY);
+        drawCushionGlow('south', gridOriginX, gridOriginY + gridSize, gridOriginX + gridSize, gridOriginY + gridSize);
+        drawCushionGlow('west', gridOriginX, gridOriginY, gridOriginX, gridOriginY + gridSize);
+        drawCushionGlow('east', gridOriginX + gridSize, gridOriginY, gridOriginX + gridSize, gridOriginY + gridSize);
+      }
 
       // Alphanumeric Coordinates rendered inside edge squares (Exact Classic / React Chessboard style)
       const files = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
@@ -4658,21 +5091,92 @@ class ArchessArena {
       }
     }
 
-    if (!active) return;
+    if (!active) {
+      this.updateShotTelemetryUI(false);
+      return;
+    }
 
     const ctx = this.ctx;
     ctx.save();
 
+    // Compute billiard ghost-ball / bank-shot prediction
+    let boardDirX = dirScreenX;
+    let boardDirY = dirScreenY;
+    if (this.keyboardAiming) {
+      boardDirX = Math.cos(this.keyboardAimAngle);
+      boardDirY = Math.sin(this.keyboardAimAngle);
+    }
+    const pred = (typeof this.computeShotPrediction === 'function')
+      ? this.computeShotPrediction(sourcePiece, boardDirX, boardDirY, powerRatio)
+      : null;
+    this.updateShotTelemetryUI(true, powerRatio, pred);
+
     const elevation = this.renderMode === '3d' ? (this.isDragging ? 26 : 14) : 0;
     const start = this.toScreen(sourcePiece.x, sourcePiece.y, elevation);
-    const aimLen = 120 + powerRatio * 170;
-    const end = {
-      x: start.x + dirScreenX * aimLen,
-      y: start.y + dirScreenY * aimLen
-    };
-
     const isMaxPower = powerRatio > 0.85;
     const themeColor = isMaxPower ? '#ff3b4e' : '#ffd700';
+    let end;
+    let hasExactHit = false;
+    if (pred && pred.hitX !== undefined && pred.hitY !== undefined) {
+      end = this.toScreen(pred.hitX, pred.hitY, this.renderMode === '3d' ? 8 : 0);
+      hasExactHit = true;
+    } else {
+      const aimLen = 120 + powerRatio * 170;
+      end = {
+        x: start.x + dirScreenX * aimLen,
+        y: start.y + dirScreenY * aimLen
+      };
+    }
+
+    // 0. Draw Ghost-Ball Contact Ring & Bank-Shot Rebound / Target Deflection Preview
+    if (pred) {
+      const hitScr = this.toScreen(pred.hitX, pred.hitY, this.renderMode === '3d' ? 8 : 0);
+      if (pred.kind === 'wall' && pred.reboundEndX !== undefined) {
+        const rebScr = this.toScreen(pred.reboundEndX, pred.reboundEndY, this.renderMode === '3d' ? 8 : 0);
+        ctx.save();
+        ctx.beginPath();
+        ctx.setLineDash([6, 7]);
+        ctx.lineDashOffset = -(performance.now() * 0.045) % 13;
+        ctx.lineWidth = 2.6;
+        ctx.strokeStyle = 'rgba(0, 225, 217, 0.88)';
+        ctx.shadowColor = '#00e1d9';
+        ctx.shadowBlur = 10;
+        ctx.moveTo(hitScr.x, hitScr.y);
+        ctx.lineTo(rebScr.x, rebScr.y);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.beginPath();
+        ctx.arc(hitScr.x, hitScr.y, 7, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(0, 225, 217, 0.35)';
+        ctx.fill();
+        ctx.strokeStyle = '#00e1d9';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.restore();
+      } else if (pred.kind === 'piece' && pred.target) {
+        const tgtScr = this.toScreen(pred.target.x, pred.target.y, this.renderMode === '3d' ? 8 : 0);
+        const defLen = 46 + powerRatio * 64;
+        ctx.save();
+        // Ghost-ball contact outline
+        ctx.beginPath();
+        ctx.arc(hitScr.x, hitScr.y, Math.max(10, sourcePiece.radius * 0.88), 0, Math.PI * 2);
+        ctx.setLineDash([4, 4]);
+        ctx.strokeStyle = pred.isEnemy ? 'rgba(255, 71, 87, 0.85)' : 'rgba(255, 255, 255, 0.55)';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.setLineDash([]);
+        // Target deflection vector arrow
+        ctx.beginPath();
+        ctx.moveTo(tgtScr.x, tgtScr.y);
+        ctx.lineTo(tgtScr.x + pred.deflectX * defLen, tgtScr.y + pred.deflectY * defLen);
+        ctx.strokeStyle = pred.isEnemy ? '#ff5268' : '#38bdf8';
+        ctx.lineWidth = 3;
+        ctx.shadowColor = pred.isEnemy ? '#ff5268' : '#38bdf8';
+        ctx.shadowBlur = 9;
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
 
     // 1. Animated Marching-Dash Aim Vector
     const dashOffset = -(performance.now() * 0.04) % 18;
@@ -4689,22 +5193,24 @@ class ArchessArena {
     ctx.setLineDash([]);
     ctx.shadowBlur = 0;
 
-    // 2. Trajectory Arrowhead
-    const arrowAngle = Math.atan2(dirScreenY, dirScreenX);
-    const arrowLen = 14 + powerRatio * 4;
-    ctx.beginPath();
-    ctx.fillStyle = themeColor;
-    ctx.moveTo(end.x, end.y);
-    ctx.lineTo(
-      end.x - arrowLen * Math.cos(arrowAngle - Math.PI / 6),
-      end.y - arrowLen * Math.sin(arrowAngle - Math.PI / 6)
-    );
-    ctx.lineTo(
-      end.x - arrowLen * Math.cos(arrowAngle + Math.PI / 6),
-      end.y - arrowLen * Math.sin(arrowAngle + Math.PI / 6)
-    );
-    ctx.closePath();
-    ctx.fill();
+    // 2. Minimalistic Trajectory Arrowhead (omitted when ghost-ball contact ring is shown)
+    if (!hasExactHit) {
+      const arrowAngle = Math.atan2(dirScreenY, dirScreenX);
+      const arrowLen = 13 + powerRatio * 4;
+      ctx.beginPath();
+      ctx.fillStyle = themeColor;
+      ctx.moveTo(end.x, end.y);
+      ctx.lineTo(
+        end.x - arrowLen * Math.cos(arrowAngle - Math.PI / 6),
+        end.y - arrowLen * Math.sin(arrowAngle - Math.PI / 6)
+      );
+      ctx.lineTo(
+        end.x - arrowLen * Math.cos(arrowAngle + Math.PI / 6),
+        end.y - arrowLen * Math.sin(arrowAngle + Math.PI / 6)
+      );
+      ctx.closePath();
+      ctx.fill();
+    }
 
     // High-power kinetic pulse beacon
     if (isMaxPower) {
@@ -5530,6 +6036,27 @@ class ArchessArena {
   renderVFX() {
     const ctx = this.ctx;
 
+    // Kinetic Comet Motion Trails behind fast-moving pieces
+    if (this.cometTrails && this.cometTrails.length > 0) {
+      for (let i = this.cometTrails.length - 1; i >= 0; i--) {
+        const ct = this.cometTrails[i];
+        ct.alpha -= 0.028;
+        ct.r *= 0.94;
+        if (ct.alpha <= 0.01 || ct.r < 1.2) {
+          this.cometTrails.splice(i, 1);
+          continue;
+        }
+        const pos = this.toScreen(ct.x, ct.y, this.renderMode === '3d' ? 5 : 0);
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, ct.alpha);
+        ctx.fillStyle = ct.color;
+        ctx.beginPath();
+        ctx.arc(pos.x, pos.y, ct.r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+
     // Expanding Holographic Shockwaves
     this.shockwaves.forEach((sw) => {
       const pos = this.toScreen(sw.x, sw.y, this.renderMode === '3d' ? 4 : 0);
@@ -5549,16 +6076,22 @@ class ArchessArena {
       ctx.restore();
     });
 
+    // Cap particles array so sustained multi-piece collisions never drop frames
+    if (this.particles.length > 160) {
+      this.particles.splice(0, this.particles.length - 160);
+    }
+
     // Particles (v3.3.0 theme-aware rendering: stars, nebulae, lightning diamonds, embers)
+    // Skip expensive canvas shadowBlur on tiny/faded particles for silky-smooth 60+ FPS
     this.particles.forEach((p) => {
       const pos = this.toScreen(p.x, p.y, this.renderMode === '3d' ? 8 : 0);
       ctx.save();
       ctx.globalAlpha = Math.max(0, p.alpha);
+      const useGlow = p.alpha > 0.55 && p.radius > 2.0 && this.particles.length < 70;
       
       if (p.shape === 'star') {
         ctx.fillStyle = p.color;
-        ctx.shadowColor = p.color;
-        ctx.shadowBlur = 6;
+        if (useGlow) { ctx.shadowColor = p.color; ctx.shadowBlur = 5; }
         ctx.beginPath();
         const r = p.radius * 1.4;
         ctx.moveTo(pos.x, pos.y - r);
@@ -5568,16 +6101,14 @@ class ArchessArena {
         ctx.quadraticCurveTo(pos.x, pos.y, pos.x, pos.y - r);
         ctx.fill();
       } else if (p.shape === 'nebula') {
-        ctx.shadowColor = p.color;
-        ctx.shadowBlur = 10;
+        if (useGlow) { ctx.shadowColor = p.color; ctx.shadowBlur = 7; }
         ctx.fillStyle = p.color;
         ctx.beginPath();
         ctx.arc(pos.x, pos.y, p.radius, 0, Math.PI * 2);
         ctx.fill();
       } else if (p.shape === 'lightning') {
         ctx.fillStyle = p.color;
-        ctx.shadowColor = p.color;
-        ctx.shadowBlur = 8;
+        if (useGlow) { ctx.shadowColor = p.color; ctx.shadowBlur = 6; }
         ctx.beginPath();
         const s = p.radius * 1.2;
         ctx.moveTo(pos.x, pos.y - s);
@@ -5588,9 +6119,9 @@ class ArchessArena {
         ctx.fill();
       } else {
         ctx.fillStyle = p.color;
-        if (p.shape === 'ember') {
+        if (p.shape === 'ember' && useGlow) {
           ctx.shadowColor = '#ff4500';
-          ctx.shadowBlur = 6;
+          ctx.shadowBlur = 5;
         }
         ctx.beginPath();
         ctx.arc(pos.x, pos.y, p.radius, 0, Math.PI * 2);
@@ -5635,22 +6166,29 @@ class ArchessArena {
     const elapsed = rawElapsed * this.timeScale;
 
     try {
-      // Update Turn Timer Ring
+      // Update Turn Timer Ring (cached DOM ref + dirty-check avoids 60-144 style recalcs/sec)
       if (!this.isGameOver) {
-        const ring = document.getElementById('turnTimerRing');
+        if (!this._turnTimerRing || !this._turnTimerRing.isConnected) {
+          this._turnTimerRing = document.getElementById('turnTimerRing');
+        }
+        const ring = this._turnTimerRing;
         if (ring) {
           if (!this.turnStartTime) this.turnStartTime = timestamp;
           const elapsedTurn = (timestamp - this.turnStartTime) / 1000;
           const budget = this.turnBudget || 45;
           const remaining = Math.max(0, budget - elapsedTurn);
           const frac = remaining / budget;
-          ring.style.strokeDashoffset = (97.4 * (1 - frac)) + 'px';
-          if (remaining <= 5) {
-            ring.setAttribute('class', 'turn-timer-circle critical');
-          } else if (remaining <= 12) {
-            ring.setAttribute('class', 'turn-timer-circle warning');
-          } else {
-            ring.setAttribute('class', 'turn-timer-circle');
+          const dashVal = Math.round(97.4 * (1 - frac) * 4) / 4;
+          if (Math.abs(dashVal - (this._lastTimerDash ?? -1)) >= 0.25) {
+            this._lastTimerDash = dashVal;
+            ring.style.strokeDashoffset = dashVal + 'px';
+          }
+          const nextCls = remaining <= 5 ? 'turn-timer-circle critical'
+                        : remaining <= 12 ? 'turn-timer-circle warning'
+                        : 'turn-timer-circle';
+          if (nextCls !== this._lastTimerClass) {
+            this._lastTimerClass = nextCls;
+            ring.setAttribute('class', nextCls);
           }
         }
       }
@@ -5663,16 +6201,21 @@ class ArchessArena {
       }
 
       // Fixed-timestep 60Hz physics accumulator (deterministic simulation across 30Hz - 144Hz)
-      this.physicsAccumulator = (this.physicsAccumulator || 0) + elapsed;
-      const fixedDt = 1 / 60;
-      let subSteps = 0;
-      while (this.physicsAccumulator >= fixedDt && subSteps < 5) {
-        this.updatePhysics(fixedDt);
-        this.physicsAccumulator -= fixedDt;
-        subSteps++;
-      }
-      if (subSteps >= 5) {
-        this.physicsAccumulator = 0;
+      // Brief hit-stop freeze frames pause physics integration on critical impacts for punchy weight
+      if (this.hitStopTimer > 0) {
+        this.hitStopTimer = Math.max(0, this.hitStopTimer - rawElapsed);
+      } else {
+        this.physicsAccumulator = (this.physicsAccumulator || 0) + elapsed;
+        const fixedDt = 1 / 60;
+        let subSteps = 0;
+        while (this.physicsAccumulator >= fixedDt && subSteps < 5) {
+          this.updatePhysics(fixedDt);
+          this.physicsAccumulator -= fixedDt;
+          subSteps++;
+        }
+        if (subSteps >= 5) {
+          this.physicsAccumulator = 0;
+        }
       }
 
       if (this.renderMode === '3d' && this.engine3d) {

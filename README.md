@@ -72,11 +72,9 @@ Built for competitive tactical mastery with real-time multiplayer matchmaking, b
   * **Level 4: Master** (~2000 ELO): Obstacle raycasting with single-cushion bank-shot wall rebounds when direct line-of-sight is blocked.
   * **Level 5: Sovereign (Grandmaster)** (~2400+ ELO): Deep multi-raycast obstacle detection, checkmate assassination priority, and dual-wall cushion rebound bank-shots with zero dispersion.
 
-### 🧠 Autonomous Agentic AI, RAG & Prompts (100% Free & Open-Source)
-* **Autonomous ReAct Coach (`TacticalCoachAgent`)**: Runs multi-tool reasoning (`inspect_board`, `simulate_shot`, `query_codex`) with Chain-of-Thought (CoT) tactical trajectory recommendations.
-* **Zero-Cost Semantic Codex (RAG)**: Pure-Python TF-IDF / Token Cosine & Jaccard semantic scoring engine indexing piece abilities, ricochet laws, and combat mechanics without external vector DB fees.
-* **Dynamic Personas (`PromptCatalog`)**: Swap between **Grandmaster Magnus** (positional mentor), **Glitch-9** (aggressive bank-shot specialist), **Valkyrie** (guardian fortress), and **Blitzcaster** (hype esports shoutcaster).
-* **Pluggable Zero-Cost Inference**: Pluggable support for local Ollama models (`llama3.2`, `qwen2.5`) or Gemini Free Tier, backed by instant 0ms offline deterministic heuristic fallback.
+### 🧠 Semantic Codex Search (RAG) & Real-Time Shot Predictor
+* **Zero-Cost Semantic Codex (RAG)**: Pure-Python token overlap search engine (`/api/ai/rag/query`) powering `/arsenal` search with live piece stats, physics laws, and tactical mechanics — zero external API or vector DB fees.
+* **Live Ghost-Ball & Bank-Shot Predictor**: On-board real-time raycast prediction across 2D Arena and 3D Realistic views showing contact rings, target deflection arrows, cushion rebound lines, and a compact power/shot telemetry pill.
 
 ### 🛡️ Enterprise Hardening, Observability & Anti-Cheat
 * **Prometheus Exposition (`/metrics`)**: Zero-dependency metrics engine exporting uptime, HTTP latency histograms, active WebSockets, rooms, and security events.
