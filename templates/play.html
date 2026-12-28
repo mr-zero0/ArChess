@@ -133,35 +133,7 @@
           </div>
         </div>
 
-        <!-- 4. Perspective View Mode -->
-        <div class="wing-card">
-          <div class="wing-card-header">
-            <span class="wing-card-title">Board Perspective</span>
-          </div>
-          <div class="view-mode-toggle cupertino-segmented-control wing-segmented" role="group" aria-label="View Mode">
-            <button class="view-btn active" id="viewMode3DArena" data-view="3d-arena">3D Realistic</button>
-            <button class="view-btn" id="viewMode2DArena" data-view="2d-arena">2D Arena</button>
-            <button class="view-btn" id="viewMode2DClassic" data-view="2d-classic">Classic</button>
-          </div>
-        </div>
-
-        <!-- 5. 3D Camera Controls -->
-        <div class="wing-card" id="camera3DWingCard">
-          <div class="wing-card-header">
-            <span class="wing-card-title">3D Camera Angle</span>
-          </div>
-          <div class="camera-picker-group cupertino-segmented-control wing-segmented" id="camera3DToolbarGroup" role="group" aria-label="Camera Perspective">
-            <button class="theme-pill-btn camera-btn active" id="camTabletopBtn" data-cam="tabletop" title="Tabletop perspective (key 1)">Tabletop</button>
-            <button class="theme-pill-btn camera-btn" id="camCinematicBtn" data-cam="cinematic" title="Dramatic low front angle (key 2)">Cinematic</button>
-            <button class="theme-pill-btn camera-btn" id="camBroadcastBtn" data-cam="broadcast" title="Broadcast three-quarter angle (key 3)">Broadcast</button>
-            <button class="theme-pill-btn camera-btn" id="camDuelBtn" data-cam="duel" title="Duel: piece-height view down the board (key 4)">Duel</button>
-            <button class="theme-pill-btn camera-btn" id="camTacticalBtn" data-cam="tactical" title="Top-down overview (key 5)">Overhead</button>
-            <button class="theme-pill-btn camera-btn" id="camFlipBtn" data-cam="flipped" title="Flip board perspective, White / Black (key 6)"><svg class="ui-ic" aria-hidden="true" viewBox="0 0 24 24"><path d="M21 2v6h-6"/><path d="M3 12a9 9 0 0 1 15-6.7L21 8"/><path d="M3 22v-6h6"/><path d="M21 12a9 9 0 0 1-15 6.7L3 16"/></svg> Flip</button>
-            <button class="theme-pill-btn camera-btn" id="camResetBtn" title="Reset Camera Orbit"><svg class="ui-ic" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 2v6h6"/><path d="M3.5 13a9 9 0 1 0 2.1-8.6L3 8"/></svg> Reset</button>
-          </div>
-        </div>
-
-        <!-- 5b. Tactical Deployments (Landmines & Fortified Walls) -->
+        <!-- 4. Tactical Deployments (Landmines & Fortified Walls) -->
         <div class="wing-card" id="tacticalDeploymentsWingCard">
           <div class="wing-card-header" style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
             <span class="wing-card-title">Tactical Reserves</span>
@@ -179,58 +151,6 @@
               <span class="deploy-pill" id="wingBadgeWallCount">2 left</span>
             </button>
           </div>
-        </div>
-
-        <!-- 6. Live In-Game Appearance (Real-Time Palette & Piece Set Switching Without Reset) -->
-        <div class="wing-card" id="liveAppearanceWingCard">
-          <div class="wing-card-header" style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
-            <span class="wing-card-title">Live Appearance</span>
-            <span class="live-status-chip" title="Real-time theme switching — preserves all piece positions, HP, and game turn"><svg class="ui-ic ui-ic-fill" aria-hidden="true" viewBox="0 0 24 24"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></svg> In-Match</span>
-          </div>
-
-          <!-- Board Palette Quick Swatches -->
-          <div class="live-customizer-sublabel" style="display: flex; justify-content: space-between; font-size: 0.68rem; color: var(--muted-foreground); margin-bottom: 4px;">
-            <span>Board Palette</span>
-            <span id="liveBoardActiveLabel" style="color: var(--gold-light); font-weight: 600;">Midnight</span>
-          </div>
-          <div class="live-palette-swatch-row" id="liveBoardSwatchRow" role="group" aria-label="Board Palette">
-            <button type="button" class="live-palette-swatch active" data-board-theme="midnight" title="Midnight Obsidian" style="--swatch-c1: #364353; --swatch-c2: #1e2632; --swatch-ring: #d4af37;"></button>
-            <button type="button" class="live-palette-swatch" data-board-theme="woodland" title="Woodland Walnut" style="--swatch-c1: #e0c9a6; --swatch-c2: #8b5a2b; --swatch-ring: #c68a4c;"></button>
-            <button type="button" class="live-palette-swatch" data-board-theme="ivory" title="Ivory &amp; Platinum" style="--swatch-c1: #e8edf3; --swatch-c2: #4f5d75; --swatch-ring: #98a6bd;"></button>
-            <button type="button" class="live-palette-swatch" data-board-theme="emerald" title="Tournament Emerald" style="--swatch-c1: #e1d7b5; --swatch-c2: #2e6b47; --swatch-ring: #73b088;"></button>
-            <button type="button" class="live-palette-swatch" data-board-theme="cyberpunk" title="Cyberpunk Neon" style="--swatch-c1: #2f1559; --swatch-c2: #14092b; --swatch-ring: #00f3ff;"></button>
-            <button type="button" class="live-palette-swatch" data-board-theme="bloodstone" title="Imperial Bloodstone" style="--swatch-c1: #59111e; --swatch-c2: #2a1a1f; --swatch-ring: #e84158;"></button>
-            <button type="button" class="live-palette-swatch" data-board-theme="oceanic" title="Oceanic Abyss" style="--swatch-c1: #6896b8; --swatch-c2: #1b3f61; --swatch-ring: #38d9a9;"></button>
-          </div>
-
-          <!-- Piece Style Segmented Control -->
-          <div class="live-customizer-sublabel" style="display: flex; justify-content: space-between; font-size: 0.68rem; color: var(--muted-foreground); margin-top: 8px; margin-bottom: 4px;">
-            <span>Piece Style</span>
-            <span id="livePieceActiveLabel" style="color: var(--gold-light); font-weight: 600;">Classic</span>
-          </div>
-          <div class="cupertino-segmented-control wing-segmented live-piece-segmented" id="livePieceSegmented" role="group" aria-label="Piece Style">
-            <button type="button" class="theme-pill-btn live-piece-btn active" data-piece-theme="classic" title="Staunton Prestige">Classic</button>
-            <button type="button" class="theme-pill-btn live-piece-btn" data-piece-theme="neo" title="Neo Modernist">Neo</button>
-            <button type="button" class="theme-pill-btn live-piece-btn" data-piece-theme="cyber" title="Cyberpunk Neon">Cyber</button>
-            <button type="button" class="theme-pill-btn live-piece-btn" data-piece-theme="crystal" title="Frosted Crystal">Crystal</button>
-            <button type="button" class="theme-pill-btn live-piece-btn" data-piece-theme="mono" title="Tournament Monochrome">Mono</button>
-          </div>
-        </div>
-
-        <!-- 7. Quick Action Buttons -->
-        <div class="wing-card wing-card-actions">
-          <button class="btn-cupertino-action btn-customizer-trigger" id="btnHeaderAppearance" title="Customize Board Palette &amp; Piece Styles (Live In-Match)">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><path d="M12 2a14.5 14.5 0 0 0 0 20 10 10 0 0 0 0-20"></path><circle cx="7.5" cy="10.5" r="1.5" fill="currentColor"></circle><circle cx="12" cy="7.5" r="1.5" fill="currentColor"></circle><circle cx="16.5" cy="10.5" r="1.5" fill="currentColor"></circle></svg>
-            <span>Themes</span>
-          </button>
-          <button class="btn-cupertino-action btn-customizer-trigger" id="btnOpenAppearanceModal" title="Match Settings &amp; Palettes">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
-            <span>Settings</span>
-          </button>
-          <button class="btn-cupertino-action" id="arenaResetBtn" title="Reset board to opening arrangement">
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"></path></svg>
-            <span>Reset Board</span>
-          </button>
         </div>
 
         <!-- Board Size Control (Accessible for scaling) -->
@@ -455,6 +375,86 @@
               </div>
             </div>
           </div>
+        </div>
+
+        <!-- 3. Perspective View Mode (Balanced right wing: View & Style) -->
+        <div class="wing-card">
+          <div class="wing-card-header">
+            <span class="wing-card-title">Board Perspective</span>
+          </div>
+          <div class="view-mode-toggle cupertino-segmented-control wing-segmented" role="group" aria-label="View Mode">
+            <button class="view-btn active" id="viewMode3DArena" data-view="3d-arena">3D Realistic</button>
+            <button class="view-btn" id="viewMode2DArena" data-view="2d-arena">2D Arena</button>
+            <button class="view-btn" id="viewMode2DClassic" data-view="2d-classic">Classic</button>
+          </div>
+        </div>
+
+        <!-- 4. 3D Camera Controls (visible in 3D mode) -->
+        <div class="wing-card" id="camera3DWingCard">
+          <div class="wing-card-header">
+            <span class="wing-card-title">3D Camera Angle</span>
+          </div>
+          <div class="camera-picker-group cupertino-segmented-control wing-segmented" id="camera3DToolbarGroup" role="group" aria-label="Camera Perspective">
+            <button class="theme-pill-btn camera-btn active" id="camTabletopBtn" data-cam="tabletop" title="Tabletop perspective (key 1)">Tabletop</button>
+            <button class="theme-pill-btn camera-btn" id="camCinematicBtn" data-cam="cinematic" title="Dramatic low front angle (key 2)">Cinematic</button>
+            <button class="theme-pill-btn camera-btn" id="camBroadcastBtn" data-cam="broadcast" title="Broadcast three-quarter angle (key 3)">Broadcast</button>
+            <button class="theme-pill-btn camera-btn" id="camDuelBtn" data-cam="duel" title="Duel: piece-height view down the board (key 4)">Duel</button>
+            <button class="theme-pill-btn camera-btn" id="camTacticalBtn" data-cam="tactical" title="Top-down overview (key 5)">Overhead</button>
+            <button class="theme-pill-btn camera-btn" id="camFlipBtn" data-cam="flipped" title="Flip board perspective, White / Black (key 6)"><svg class="ui-ic" aria-hidden="true" viewBox="0 0 24 24"><path d="M21 2v6h-6"/><path d="M3 12a9 9 0 0 1 15-6.7L21 8"/><path d="M3 22v-6h6"/><path d="M21 12a9 9 0 0 1-15 6.7L3 16"/></svg> Flip</button>
+            <button class="theme-pill-btn camera-btn" id="camResetBtn" title="Reset Camera Orbit"><svg class="ui-ic" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 2v6h6"/><path d="M3.5 13a9 9 0 1 0 2.1-8.6L3 8"/></svg> Reset</button>
+          </div>
+        </div>
+
+        <!-- 5. Live In-Game Appearance (Real-Time Palette & Piece Set Switching Without Reset) -->
+        <div class="wing-card" id="liveAppearanceWingCard">
+          <div class="wing-card-header" style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
+            <span class="wing-card-title">Live Appearance</span>
+            <span class="live-status-chip" title="Real-time theme switching — preserves all piece positions, HP, and game turn"><svg class="ui-ic ui-ic-fill" aria-hidden="true" viewBox="0 0 24 24"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></svg> In-Match</span>
+          </div>
+
+          <!-- Board Palette Quick Swatches -->
+          <div class="live-customizer-sublabel" style="display: flex; justify-content: space-between; font-size: 0.68rem; color: var(--muted-foreground); margin-bottom: 4px;">
+            <span>Board Palette</span>
+            <span id="liveBoardActiveLabel" style="color: var(--gold-light); font-weight: 600;">Midnight</span>
+          </div>
+          <div class="live-palette-swatch-row" id="liveBoardSwatchRow" role="group" aria-label="Board Palette">
+            <button type="button" class="live-palette-swatch active" data-board-theme="midnight" title="Midnight Obsidian" style="--swatch-c1: #364353; --swatch-c2: #1e2632; --swatch-ring: #d4af37;"></button>
+            <button type="button" class="live-palette-swatch" data-board-theme="woodland" title="Woodland Walnut" style="--swatch-c1: #e0c9a6; --swatch-c2: #8b5a2b; --swatch-ring: #c68a4c;"></button>
+            <button type="button" class="live-palette-swatch" data-board-theme="ivory" title="Ivory &amp; Platinum" style="--swatch-c1: #e8edf3; --swatch-c2: #4f5d75; --swatch-ring: #98a6bd;"></button>
+            <button type="button" class="live-palette-swatch" data-board-theme="emerald" title="Tournament Emerald" style="--swatch-c1: #e1d7b5; --swatch-c2: #2e6b47; --swatch-ring: #73b088;"></button>
+            <button type="button" class="live-palette-swatch" data-board-theme="cyberpunk" title="Cyberpunk Neon" style="--swatch-c1: #2f1559; --swatch-c2: #14092b; --swatch-ring: #00f3ff;"></button>
+            <button type="button" class="live-palette-swatch" data-board-theme="bloodstone" title="Imperial Bloodstone" style="--swatch-c1: #59111e; --swatch-c2: #2a1a1f; --swatch-ring: #e84158;"></button>
+            <button type="button" class="live-palette-swatch" data-board-theme="oceanic" title="Oceanic Abyss" style="--swatch-c1: #6896b8; --swatch-c2: #1b3f61; --swatch-ring: #38d9a9;"></button>
+          </div>
+
+          <!-- Piece Style Segmented Control -->
+          <div class="live-customizer-sublabel" style="display: flex; justify-content: space-between; font-size: 0.68rem; color: var(--muted-foreground); margin-top: 8px; margin-bottom: 4px;">
+            <span>Piece Style</span>
+            <span id="livePieceActiveLabel" style="color: var(--gold-light); font-weight: 600;">Classic</span>
+          </div>
+          <div class="cupertino-segmented-control wing-segmented live-piece-segmented" id="livePieceSegmented" role="group" aria-label="Piece Style">
+            <button type="button" class="theme-pill-btn live-piece-btn active" data-piece-theme="classic" title="Staunton Prestige">Classic</button>
+            <button type="button" class="theme-pill-btn live-piece-btn" data-piece-theme="neo" title="Neo Modernist">Neo</button>
+            <button type="button" class="theme-pill-btn live-piece-btn" data-piece-theme="cyber" title="Cyberpunk Neon">Cyber</button>
+            <button type="button" class="theme-pill-btn live-piece-btn" data-piece-theme="crystal" title="Frosted Crystal">Crystal</button>
+            <button type="button" class="theme-pill-btn live-piece-btn" data-piece-theme="mono" title="Tournament Monochrome">Mono</button>
+          </div>
+        </div>
+
+        <!-- 6. Quick Action Buttons -->
+        <div class="wing-card wing-card-actions">
+          <button class="btn-cupertino-action btn-customizer-trigger" id="btnHeaderAppearance" title="Customize Board Palette &amp; Piece Styles (Live In-Match)">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><path d="M12 2a14.5 14.5 0 0 0 0 20 10 10 0 0 0 0-20"></path><circle cx="7.5" cy="10.5" r="1.5" fill="currentColor"></circle><circle cx="12" cy="7.5" r="1.5" fill="currentColor"></circle><circle cx="16.5" cy="10.5" r="1.5" fill="currentColor"></circle></svg>
+            <span>Themes</span>
+          </button>
+          <button class="btn-cupertino-action btn-customizer-trigger" id="btnOpenAppearanceModal" title="Match Settings &amp; Palettes">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
+            <span>Settings</span>
+          </button>
+          <button class="btn-cupertino-action" id="arenaResetBtn" title="Reset board to opening arrangement">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"></path></svg>
+            <span>Reset Board</span>
+          </button>
         </div>
 
         <!-- Hidden legacy contract container (commentary & AI advisor removed from user UI) -->
