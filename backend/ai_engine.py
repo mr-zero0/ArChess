@@ -122,8 +122,8 @@ DEFAULT_CODEX_DOCUMENTS: List[Dict[str, Any]] = [
         "content": (
             "Each team holds 2 Indestructible Walls and 2 Explosive Landmines per match, unlocked "
             "under the 10-move rule. Friendly pieces pass freely through their own walls while enemy "
-            "pieces bounce off (Knights vault over). Landmines detonate immediately in a non-lethal "
-            "radial AoE blast; Kings and King Citadel Walls are immune."
+            "pieces bounce off (Knights vault over). Landmines detonate immediately in a radial AoE blast "
+            "(up to 55 damage and mass-scaled knockback); Kings and King Citadel Walls are immune."
         ),
         "tags": ["tactics", "walls", "landmines", "mines", "deployables", "defense"]
     }

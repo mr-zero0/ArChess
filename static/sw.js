@@ -3,7 +3,7 @@
  * Version: 2.9.7
  */
 
-const CACHE_NAME = 'archess-cache-v4.8.2';
+const CACHE_NAME = 'archess-cache-v4.8.3';
 const CORE_ASSETS = [
   '/',
   '/play',
@@ -15,7 +15,7 @@ const CORE_ASSETS = [
   '/static/js/auth.js?v=4.7.1',
   '/static/js/three.min.js?v=4.7.0',
   '/static/js/engine3d.js?v=4.8.2',
-  '/static/js/game.js?v=4.8.2',
+  '/static/js/game.js?v=4.8.3',
   '/static/js/react-chessboard-bundle.js?v=4.7.0',
   '/static/media/logo.png'
 ];

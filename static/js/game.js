@@ -883,46 +883,58 @@ class ArchessArena {
       }
     }
 
-    // 1b. Check enemy deployable indestructible wall intersections (skipped by leaping Knights)
+    // 1b. Check enemy deployable indestructible walls & active King Citadel Fortress square walls
+    const checkSquareWall = (wx, wy, wHalf, tag, sideName) => {
+      const half = wHalf + r;
+      const minWX = wx - half;
+      const maxWX = wx + half;
+      const minWY = wy - half;
+      const maxWY = wy + half;
+      const tx1 = Math.abs(dx) > 1e-5 ? (minWX - piece.x) / dx : -Infinity;
+      const tx2 = Math.abs(dx) > 1e-5 ? (maxWX - piece.x) / dx : Infinity;
+      const ty1 = Math.abs(dy) > 1e-5 ? (minWY - piece.y) / dy : -Infinity;
+      const ty2 = Math.abs(dy) > 1e-5 ? (maxWY - piece.y) / dy : Infinity;
+      const tNearX = Math.min(tx1, tx2);
+      const tFarX = Math.max(tx1, tx2);
+      const tNearY = Math.min(ty1, ty2);
+      const tFarY = Math.max(ty1, ty2);
+      const tEnter = Math.max(tNearX, tNearY);
+      const tExit = Math.min(tFarX, tFarY);
+      if (tEnter > 2 && tEnter < bestT && tEnter <= tExit) {
+        const nx = tNearX > tNearY ? (dx > 0 ? -1 : 1) : 0;
+        const ny = tNearX > tNearY ? 0 : (dy > 0 ? -1 : 1);
+        const hx = piece.x + dx * tEnter;
+        const hy = piece.y + dy * tEnter;
+        const dot = dx * nx + dy * ny;
+        const rx = dx - 2 * dot * nx;
+        const ry = dy - 2 * dot * ny;
+        const rebLen = 80 + powerRatio * 120;
+        bestT = tEnter;
+        bestHit = {
+          kind: 'wall',
+          side: sideName,
+          t: tEnter,
+          hitX: hx,
+          hitY: hy,
+          reboundEndX: Math.max(minX + r, Math.min(maxX - r, hx + rx * rebLen)),
+          reboundEndY: Math.max(minY + r, Math.min(maxY - r, hy + ry * rebLen)),
+          tag
+        };
+      }
+    };
+
     if (piece.type !== 'knight' && this.deployables && this.deployables.length > 0) {
       for (const w of this.deployables) {
         if (!w.active || w.type !== 'wall' || w.team === piece.team) continue;
-        const half = (w.half || Math.round(layout.sqSize * 0.47)) + r;
-        const minWX = w.x - half;
-        const maxWX = w.x + half;
-        const minWY = w.y - half;
-        const maxWY = w.y + half;
-        const tx1 = Math.abs(dx) > 1e-5 ? (minWX - piece.x) / dx : -Infinity;
-        const tx2 = Math.abs(dx) > 1e-5 ? (maxWX - piece.x) / dx : Infinity;
-        const ty1 = Math.abs(dy) > 1e-5 ? (minWY - piece.y) / dy : -Infinity;
-        const ty2 = Math.abs(dy) > 1e-5 ? (maxWY - piece.y) / dy : Infinity;
-        const tNearX = Math.min(tx1, tx2);
-        const tFarX = Math.max(tx1, tx2);
-        const tNearY = Math.min(ty1, ty2);
-        const tFarY = Math.max(ty1, ty2);
-        const tEnter = Math.max(tNearX, tNearY);
-        const tExit = Math.min(tFarX, tFarY);
-        if (tEnter > 2 && tEnter < bestT && tEnter <= tExit) {
-          const nx = tNearX > tNearY ? (dx > 0 ? -1 : 1) : 0;
-          const ny = tNearX > tNearY ? 0 : (dy > 0 ? -1 : 1);
-          const hx = piece.x + dx * tEnter;
-          const hy = piece.y + dy * tEnter;
-          const dot = dx * nx + dy * ny;
-          const rx = dx - 2 * dot * nx;
-          const ry = dy - 2 * dot * ny;
-          const rebLen = 80 + powerRatio * 120;
-          bestT = tEnter;
-          bestHit = {
-            kind: 'wall',
-            side: 'deployable',
-            t: tEnter,
-            hitX: hx,
-            hitY: hy,
-            reboundEndX: Math.max(minX + r, Math.min(maxX - r, hx + rx * rebLen)),
-            reboundEndY: Math.max(minY + r, Math.min(maxY - r, hy + ry * rebLen)),
-            tag: 'WALL BANK'
-          };
-        }
+        checkSquareWall(w.x, w.y, w.half || Math.round(layout.sqSize * 0.47), 'WALL BANK', 'deployable');
+      }
+    }
+
+    // Active King Citadel Fortress square walls block all non-King shots before reaching the King
+    if (piece.type !== 'king') {
+      for (const k of (this.pieces || [])) {
+        if (k.dead || k.type !== 'king' || !k.wallActive || !(k.wallHp > 0)) continue;
+        checkSquareWall(k.x, k.y, k.wallHalf || Math.round(layout.sqSize * 0.47), k.team === piece.team ? 'WALL' : 'CITADEL', 'citadel');
       }
     }
 
@@ -930,7 +942,7 @@ class ArchessArena {
     const isKnight = piece.type === 'knight';
     let skippedOneForKnight = false;
     const candidates = (this.pieces || [])
-      .filter(p => !p.dead && p !== piece)
+      .filter(p => !p.dead && p !== piece && !(p.type === 'king' && p.wallActive && p.wallHp > 0 && piece.type !== 'king'))
       .map(target => {
         const ocX = piece.x - target.x;
         const ocY = piece.y - target.y;
@@ -2342,13 +2354,19 @@ class ArchessArena {
         p.hitFlash = 1.0;
         this.addDamageNumber(p.x, p.y - p.radius, damage, false, '#ff4500', `BLAST -${damage}`);
 
-        // Radial knockback impulse away from the blast center
+        // Radial knockback impulse away from the blast center (mass-scaled & speed-capped)
         if (!p.immovable) {
           const angle = dist > 0.001 ? Math.atan2(pdy, pdx) : Math.random() * Math.PI * 2;
-          const pushForce = Math.max(2.0, (1 - dist / blastRadius) * 10.0);
+          const pushForce = Math.max(1.8, ((1 - dist / blastRadius) * 10.0) / Math.sqrt(Math.max(0.5, p.mass || 1.0)));
           p.vx += Math.cos(angle) * pushForce;
           p.vy += Math.sin(angle) * pushForce;
+          const pSpd = Math.hypot(p.vx, p.vy);
+          if (pSpd > PHYSICS_CONFIG.MAX_SPEED) {
+            p.vx = (p.vx / pSpd) * PHYSICS_CONFIG.MAX_SPEED;
+            p.vy = (p.vy / pSpd) * PHYSICS_CONFIG.MAX_SPEED;
+          }
           p.inMotion = true;
+          this.simulationSettling = true;
         }
 
         if (p.hp <= 0 && !p.dead) {
@@ -3751,13 +3769,19 @@ class ArchessArena {
             });
           }
 
-          // Arena Wall Collisions (with Bishop Prism Surge & Billiard Rail Spin/English)
+          // Arena Wall Collisions (with Bishop Prism Surge & True Vector Cross-Product Spin/English)
           const isBishop = p.type === 'bishop';
           const bounceCoeff = isBishop ? Math.min(1.15, p.bounce * 1.15) : p.bounce;
-          const handleRailBounce = (side, tangVel) => {
+          const handleRailBounce = (side, nx, ny) => {
             if (this.turnCombo) this.turnCombo.wallBounces++;
             if (this.cushionFlash2D) this.cushionFlash2D[side] = Math.min(1.0, 0.45 + speed * 0.06);
-            p.omega = (p.omega || 0) * 0.65 + (tangVel / Math.max(12, p.radius || 18)) * 0.22;
+            // Consistent rigid-body torque from contact vector r = -n*R and wall friction impulse J_t opposite tangential velocity
+            const tx = -ny;
+            const ty = nx;
+            const vTang = p.vx * tx + p.vy * ty;
+            const rad = Math.max(12, p.radius || 18);
+            const rCrossT = (-nx * rad) * ty - (-ny * rad) * tx; // equals -rad
+            p.omega = Math.max(-0.55, Math.min(0.55, (p.omega || 0) * 0.65 - (vTang * rCrossT / (rad * rad)) * 0.28));
             const bounceInt = Math.min(1.4, speed / 5.5);
             if (this.engine3d && typeof this.engine3d.onWallBounce === 'function') {
               this.engine3d.onWallBounce(side, p.x, p.y, bounceInt);
@@ -3780,17 +3804,17 @@ class ArchessArena {
 
           if (p.x - p.radius < minX) {
             p.x = minX + p.radius;
-            p.vx = -p.vx * bounceCoeff;
-            handleRailBounce('west', p.vy);
+            p.vx = Math.abs(p.vx) * bounceCoeff;
+            handleRailBounce('west', 1, 0);
           } else if (p.x + p.radius > maxX) {
             p.x = maxX - p.radius;
-            p.vx = -p.vx * bounceCoeff;
-            handleRailBounce('east', -p.vy);
+            p.vx = -Math.abs(p.vx) * bounceCoeff;
+            handleRailBounce('east', -1, 0);
           }
 
           if (p.y - p.radius < minY) {
             p.y = minY + p.radius;
-            p.vy = -p.vy * bounceCoeff;
+            p.vy = Math.abs(p.vy) * bounceCoeff;
             if (p.type === 'pawn' && p.team === 'white' && !p.promoted) {
               // Only counts if outside the King's fortress wall zone
               const enemyKing = this.pieces.find(k => !k.dead && k.team === 'black' && k.type === 'king');
@@ -3800,10 +3824,10 @@ class ArchessArena {
                 p.hitBackCushionDuringTurn = true;
               }
             }
-            handleRailBounce('north', -p.vx);
+            handleRailBounce('north', 0, 1);
           } else if (p.y + p.radius > maxY) {
             p.y = maxY - p.radius;
-            p.vy = -p.vy * bounceCoeff;
+            p.vy = -Math.abs(p.vy) * bounceCoeff;
             if (p.type === 'pawn' && p.team === 'black' && !p.promoted) {
               // Only counts if outside the King's fortress wall zone
               const enemyKing = this.pieces.find(k => !k.dead && k.team === 'white' && k.type === 'king');
@@ -3813,7 +3837,7 @@ class ArchessArena {
                 p.hitBackCushionDuringTurn = true;
               }
             }
-            handleRailBounce('south', p.vx);
+            handleRailBounce('south', 0, -1);
           }
         } else {
           p.vx = 0;
@@ -3884,24 +3908,34 @@ class ArchessArena {
                 if (attacker.type === 'pawn') {
                   attacker.hitBackCushionDuringTurn = false;
                 }
-                const hitSpeed = Math.hypot(rvx, rvy);
+                // True specular reflection off fortress wall normal (away from wall, preserving glancing tangent!)
+                const impactSpeed = Math.abs(velAlongNormal);
                 const bounce = Math.max(0.68, attacker.bounce);
-                attacker.vx = -nx * hitSpeed * bounce;
-                attacker.vy = -ny * hitSpeed * bounce;
+                attacker.vx = rvx - (1 + bounce) * velAlongNormal * nx;
+                attacker.vy = rvy - (1 + bounce) * velAlongNormal * ny;
+                const rebSpd = Math.hypot(attacker.vx, attacker.vy);
+                if (rebSpd > PHYSICS_CONFIG.MAX_SPEED) {
+                  attacker.vx = (attacker.vx / rebSpd) * PHYSICS_CONFIG.MAX_SPEED;
+                  attacker.vy = (attacker.vy / rebSpd) * PHYSICS_CONFIG.MAX_SPEED;
+                }
+                // Tangential spin transfer from fortress wall graze
+                const wtx = -ny, wty = nx;
+                const vTangW = rvx * wtx + rvy * wty;
+                attacker.omega = Math.max(-0.55, Math.min(0.55, (attacker.omega || 0) * 0.65 + (vTangW / Math.max(12, attacker.radius)) * 0.25));
 
-                // Wall takes blunt kinetic damage
-                const wallDamage = Math.max(18, Math.round(hitSpeed * 4.2 * attacker.mass));
+                // Wall takes normal-weighted kinetic damage (glancing taps hurt far less than head-on rams)
+                const wallDamage = Math.max(8, Math.round(impactSpeed * PHYSICS_CONFIG.WALL_DAMAGE_MULTIPLIER * attacker.mass));
                 king.wallHp -= wallDamage;
                 king.wallHitFlash = 1.0;
-                this.screenShake = 7;
+                this.screenShake = Math.min(10, 3 + impactSpeed * 0.7);
                 this.totalImpacts++;
 
-                // Attacker takes balanced recoil self-damage from ramming into reinforced stone/energy fortress
-                const recoilDmg = Math.max(2, Math.round(wallDamage * 0.12 + hitSpeed * 0.5));
+                // Attacker takes proportional recoil self-damage from ramming reinforced fortress
+                const recoilDmg = Math.max(1, Math.round(wallDamage * PHYSICS_CONFIG.WALL_RECOIL_RATIO + impactSpeed * 0.45));
                 attacker.hp = Math.max(0, attacker.hp - recoilDmg);
                 attacker.hitFlash = 1.0;
 
-                this.audio.playImpact(hitSpeed / 4.5);
+                this.audio.playImpact(impactSpeed / 4.5, attacker.mass);
                 this.spawnImpactParticles(attacker.x, attacker.y, 18, false, ['#00e1d9', '#67e8f9', '#ffd700', '#ffffff']);
                 this.spawnShockwave(attacker.x, attacker.y, '#00e1d9', 46, 3);
                 this.addDamageNumber(king.x, king.y - half, wallDamage, false, '#00e1d9', `WALL -${wallDamage}`);
@@ -4009,15 +4043,24 @@ class ArchessArena {
 
             const velAlongNormal = piece.vx * nx + piece.vy * ny;
             if (velAlongNormal < 0) {
-              const hitSpeed = Math.hypot(piece.vx, piece.vy);
+              const impactSpeed = Math.abs(velAlongNormal);
               const bounce = Math.max(0.72, piece.bounce || 0.65);
               piece.vx -= (1 + bounce) * velAlongNormal * nx;
               piece.vy -= (1 + bounce) * velAlongNormal * ny;
+              const pSpd = Math.hypot(piece.vx, piece.vy);
+              if (pSpd > PHYSICS_CONFIG.MAX_SPEED) {
+                piece.vx = (piece.vx / pSpd) * PHYSICS_CONFIG.MAX_SPEED;
+                piece.vy = (piece.vy / pSpd) * PHYSICS_CONFIG.MAX_SPEED;
+              }
+              const dtx = -ny, dty = nx;
+              const dvTang = piece.vx * dtx + piece.vy * dty;
+              piece.omega = Math.max(-0.55, Math.min(0.55, (piece.omega || 0) * 0.65 + (dvTang / Math.max(12, piece.radius || 18)) * 0.22));
+              if (this.turnCombo) this.turnCombo.wallBounces++;
 
-              if (hitSpeed > 0.6) {
-                this.audio.playImpact(Math.min(1.0, hitSpeed / 4.0));
+              if (impactSpeed > 0.6) {
+                this.audio.playImpact(Math.min(1.0, impactSpeed / 4.0), piece.mass);
                 this.spawnImpactParticles(piece.x, piece.y, 10, false, ['#38bdf8', '#818cf8', '#ffffff']);
-                this.screenShake = Math.max(this.screenShake, 3);
+                this.screenShake = Math.max(this.screenShake, Math.min(6, impactSpeed * 0.5));
               }
             }
           }
@@ -4061,7 +4104,7 @@ class ArchessArena {
         const dist = Math.hypot(dx, dy);
         const minDist = p1.radius + p2.radius;
 
-        if (dist < minDist && dist > 0.001) {
+        if (dist < minDist) {
           // Tactical Chess: Knight Vaulting Leap phases over first obstacle piece!
           if (p1.isLeaping && !p1.leapHasHopped) {
             p1.leapHasHopped = true;
@@ -4084,9 +4127,10 @@ class ArchessArena {
             continue;
           }
 
-          const overlap = minDist - dist;
-          const nx = dx / dist;
-          const ny = dy / dist;
+          // Deterministic normal fallback when centers coincide (prevents permanently glued pieces!)
+          const nx = dist > 0.001 ? (dx / dist) : 1;
+          const ny = dist > 0.001 ? (dy / dist) : 0;
+          const overlap = minDist - Math.max(0, dist);
 
           // Mass-weighted positional separation (respecting immovable Citadel King anchors)
           if (p1.immovable) {
@@ -4103,6 +4147,16 @@ class ArchessArena {
             p1.y -= ny * overlap * (invM1 / invSum);
             p2.x += nx * overlap * (invM2 / invSum);
             p2.y += ny * overlap * (invM2 / invSum);
+          }
+
+          // Keep separated pieces strictly inside arena cushions (prevents wall clipping when pinned)
+          if (!p1.immovable) {
+            p1.x = Math.max(minX + p1.radius, Math.min(maxX - p1.radius, p1.x));
+            p1.y = Math.max(minY + p1.radius, Math.min(maxY - p1.radius, p1.y));
+          }
+          if (!p2.immovable) {
+            p2.x = Math.max(minX + p2.radius, Math.min(maxX - p2.radius, p2.x));
+            p2.y = Math.max(minY + p2.radius, Math.min(maxY - p2.radius, p2.y));
           }
 
           // Capture PRE-IMPACT velocities for physically accurate striker/defender attribution
@@ -4165,18 +4219,6 @@ class ArchessArena {
                 const impactX = (p1.x + p2.x) / 2;
                 const impactY = (p1.y + p2.y) / 2;
 
-                // Rook Siege Breaker: 2.5x damage against lighter pieces
-                let damageMulti = 1.0;
-                if (p1.type === 'rook' && p2.mass < p1.mass) {
-                  damageMulti = 2.5;
-                  p1.vx *= 0.15;
-                  p1.vy *= 0.15;
-                } else if (p2.type === 'rook' && p1.mass < p2.mass) {
-                  damageMulti = 2.5;
-                  p2.vx *= 0.15;
-                  p2.vy *= 0.15;
-                }
-
                 // Physically accurate striker vs defender using PRE-IMPACT velocity!
                 let striker = p1;
                 let defender = p2;
@@ -4191,7 +4233,18 @@ class ArchessArena {
                   strikerPreSpd = preSpeed2;
                 }
 
+                // Rook Siege Breaker: ONLY when Rook is the actual striker slamming a lighter piece!
+                let damageMulti = 1.0;
+                if (striker.type === 'rook' && defender.mass < striker.mass) {
+                  damageMulti = PHYSICS_CONFIG.ROOK_SIEGE_MULTIPLIER;
+                  // Realistic heavy follow-through (retains 55% momentum instead of dead-stopping)
+                  striker.vx *= 0.55;
+                  striker.vy *= 0.55;
+                }
+
                 // Directness of collision along impact normal (using pre-impact velocity!)
+                const normalImpactSpeed = Math.abs(velAlongNormal);
+                const effectiveSpeed = 0.25 * relativeSpeed + 0.75 * normalImpactSpeed;
                 const directness = Math.min(1.0, Math.abs(strikerPreVx * nx + strikerPreVy * ny) / (strikerPreSpd || 1));
                 // Glancing strikes (>40 deg off center) reduce attacker recoil self-damage up to 70%
                 const recoilFactor = 0.25 + 0.75 * Math.pow(directness, 2);
@@ -4199,19 +4252,19 @@ class ArchessArena {
                 // Check if defender is Braced (Phalanx Defense by adjacent friendly allies)
                 const isDefenderBraced = defender.isBraced && defender.type !== 'king';
 
-                // Primary impact damage dealt to defender (absorbed by 25% if defender is braced)
-                let primaryDamage = Math.max(10, Math.round(relativeSpeed * 3.6 * striker.mass * damageMulti * (isDefenderBraced ? 0.75 : 1.0)));
+                // Primary impact damage scales with true normal impact speed (grazes chip; dead-center slams devastate)
+                let primaryDamage = Math.max(4, Math.round(effectiveSpeed * 3.6 * striker.mass * damageMulti * (isDefenderBraced ? 0.75 : 1.0)));
 
                 // Recoil self-damage taken by striker (heavily mitigated on glancing/flank strikes)
-                let recoilDamage = Math.max(1, Math.round(relativeSpeed * 1.1 * defender.mass * recoilFactor));
+                let recoilDamage = Math.max(1, Math.round(effectiveSpeed * 1.1 * defender.mass * recoilFactor));
 
                 if (isDefenderBraced) {
                   this.addDamageNumber(defender.x, defender.y - defender.radius * 1.3, 0, false, '#00e1d9', 'PHALANX BRACED');
                 }
 
-                // Queen Supernova Discharge on high velocity
-                if ((p1.type === 'queen' || p2.type === 'queen') && relativeSpeed > 5.5) {
-                  primaryDamage += 35;
+                // Queen Supernova Discharge: ONLY when the Queen is the high-velocity striker!
+                if (striker.type === 'queen' && normalImpactSpeed > PHYSICS_CONFIG.QUEEN_SUPERNOVA_THRESHOLD) {
+                  primaryDamage += PHYSICS_CONFIG.QUEEN_SUPERNOVA_BONUS_DAMAGE;
                   this.screenShake = 12;
                   this.triggerSloMo(0.55, 0.20);
                   if (this.engine3d && typeof this.engine3d.triggerZoomPunch === 'function') {
@@ -4222,51 +4275,53 @@ class ArchessArena {
                 }
 
                 // Awakened King Sovereign Strike: crushing momentum & concussive retribution wave
-                if ((p1.type === 'king' && p1.awakened) || (p2.type === 'king' && p2.awakened)) {
-                  const sovereign = (p1.type === 'king' && p1.awakened) ? p1 : p2;
-                  if (striker === sovereign) {
-                    primaryDamage = Math.max(35, Math.round(primaryDamage * 1.5));
-                    this.screenShake = 15;
-                    this.triggerSloMo(0.65, 0.18);
-                    if (this.engine3d && typeof this.engine3d.triggerZoomPunch === 'function') {
-                      this.engine3d.triggerZoomPunch(1.3);
-                    }
-                    this.spawnImpactParticles(impactX, impactY, 35, true, sovereign.team === 'white' ? ['#ffd700', '#00e1d9'] : ['#ff4757', '#ff7675']);
-                    this.logTelemetry('SOVEREIGN_STRIKE', `👑 ${sovereign.team.toUpperCase()} Awakened King landed crushing Sovereign Strike (-${primaryDamage} HP)!`);
+                if (striker.type === 'king' && striker.awakened) {
+                  const sovereign = striker;
+                  primaryDamage = Math.max(35, Math.round(primaryDamage * 1.5));
+                  this.screenShake = 15;
+                  this.triggerSloMo(0.65, 0.18);
+                  if (this.engine3d && typeof this.engine3d.triggerZoomPunch === 'function') {
+                    this.engine3d.triggerZoomPunch(1.3);
                   }
+                  this.spawnImpactParticles(impactX, impactY, 35, true, sovereign.team === 'white' ? ['#ffd700', '#00e1d9'] : ['#ff4757', '#ff7675']);
+                  this.logTelemetry('SOVEREIGN_STRIKE', `👑 ${sovereign.team.toUpperCase()} Awakened King landed crushing Sovereign Strike (-${primaryDamage} HP)!`);
                 }
 
                 // King Bastion Aura: friendly pawns near King take 35% less damage
                 if (defender.type === 'pawn') {
                   const friendlyKing = this.pieces.find(k => !k.dead && k.team === defender.team && k.type === 'king');
-                  if (friendlyKing && Math.hypot(friendlyKing.x - defender.x, friendlyKing.y - defender.y) < 85) {
-                    primaryDamage = Math.round(primaryDamage * 0.65);
+                  if (friendlyKing && Math.hypot(friendlyKing.x - defender.x, friendlyKing.y - defender.y) < PHYSICS_CONFIG.BASTION_AURA_RANGE) {
+                    primaryDamage = Math.round(primaryDamage * PHYSICS_CONFIG.BASTION_DAMAGE_REDUCTION);
                     this.logTelemetry('BASTION_AURA', `${defender.team.toUpperCase()} Pawn protected by King's Bastion Aura (-35% dmg)!`);
                   }
                 }
                 if (striker.type === 'pawn') {
                   const friendlyKing = this.pieces.find(k => !k.dead && k.team === striker.team && k.type === 'king');
-                  if (friendlyKing && Math.hypot(friendlyKing.x - striker.x, friendlyKing.y - striker.y) < 85) {
-                    recoilDamage = Math.round(recoilDamage * 0.65);
+                  if (friendlyKing && Math.hypot(friendlyKing.x - striker.x, friendlyKing.y - striker.y) < PHYSICS_CONFIG.BASTION_AURA_RANGE) {
+                    recoilDamage = Math.round(recoilDamage * PHYSICS_CONFIG.BASTION_DAMAGE_REDUCTION);
                   }
                 }
 
-                // Knight Shockwave
-                if (p1.type === 'knight' || p2.type === 'knight') {
-                  const other = p1.type === 'knight' ? p2 : p1;
+                // Knight Shockwave (mass-scaled, bounded to MAX_SPEED, respects immovable/fortified Kings)
+                if (striker.type === 'knight' && normalImpactSpeed > 1.5) {
                   let knockbackCount = 0;
 
                   this.pieces.forEach(target => {
-                    if (!target.dead && target.team === other.team && target !== other) {
-                      const tdx = target.x - impactX;
-                      const tdy = target.y - impactY;
-                      const dist = Math.hypot(tdx, tdy);
-                      if (dist < 95 && dist > 1) {
-                        const impulse = ((95 - dist) / 95) * 3.5;
-                        target.vx += (tdx / dist) * impulse;
-                        target.vy += (tdy / dist) * impulse;
-                        knockbackCount++;
+                    if (target.dead || target.team !== defender.team || target === defender) return;
+                    if (target.immovable || (target.type === 'king' && target.wallActive && target.wallHp > 0)) return;
+                    const tdx = target.x - impactX;
+                    const tdy = target.y - impactY;
+                    const tDist = Math.hypot(tdx, tdy);
+                    if (tDist < PHYSICS_CONFIG.KNIGHT_SHOCKWAVE_RANGE && tDist > 1) {
+                      const impulse = (((PHYSICS_CONFIG.KNIGHT_SHOCKWAVE_RANGE - tDist) / PHYSICS_CONFIG.KNIGHT_SHOCKWAVE_RANGE) * PHYSICS_CONFIG.KNIGHT_SHOCKWAVE_IMPULSE) / Math.sqrt(Math.max(0.5, target.mass));
+                      target.vx += (tdx / tDist) * impulse;
+                      target.vy += (tdy / tDist) * impulse;
+                      const tSpd = Math.hypot(target.vx, target.vy);
+                      if (tSpd > PHYSICS_CONFIG.MAX_SPEED) {
+                        target.vx = (target.vx / tSpd) * PHYSICS_CONFIG.MAX_SPEED;
+                        target.vy = (target.vy / tSpd) * PHYSICS_CONFIG.MAX_SPEED;
                       }
+                      knockbackCount++;
                     }
                   });
 
@@ -4276,7 +4331,18 @@ class ArchessArena {
                   }
                 }
 
-                const isCritical = relativeSpeed > 6.0 || damageMulti > 1.5;
+                // Clamp post-collision speeds cleanly inside arena physical limit
+                [p1, p2].forEach(pp => {
+                  if (!pp.immovable) {
+                    const ps = Math.hypot(pp.vx, pp.vy);
+                    if (ps > PHYSICS_CONFIG.MAX_SPEED) {
+                      pp.vx = (pp.vx / ps) * PHYSICS_CONFIG.MAX_SPEED;
+                      pp.vy = (pp.vy / ps) * PHYSICS_CONFIG.MAX_SPEED;
+                    }
+                  }
+                });
+
+                const isCritical = normalImpactSpeed > 5.8 || damageMulti > 1.5;
                 defender.hp = Math.max(0, defender.hp - primaryDamage);
                 striker.hp = Math.max(0, striker.hp - recoilDamage);
                 defender.hitFlash = 1;
